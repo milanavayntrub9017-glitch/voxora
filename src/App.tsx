@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { FormEvent } from "react";
 import {
   ArrowDown, ArrowRight, AudioLines, AudioWaveform, Check,
   Headphones, LockKeyhole, Menu, Mic, ShieldCheck, Sparkles,
@@ -28,7 +29,7 @@ function App() {
   const [email, setEmail] = useState("");
   const [submitted, setSubmitted] = useState(false);
 
-  function joinList(event: React.FormEvent<HTMLFormElement>) {
+  function joinList(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!email.trim()) return;
     window.location.href = `mailto:hello@voxora.app?subject=VOXORA%20early%20access&body=Please%20contact%20me%20at%20${encodeURIComponent(email.trim())}`;
