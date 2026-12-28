@@ -43,40 +43,45 @@ type SpeechWindow = Window & {
 
 function VoicePlayground() {
   const [input, setInput] = useState("");
-  const [reply, setReply] = useState("Hi! I’m the VOXORA demo. Ask me something or tell me what’s on your mind.");
+  const [reply, setReply] = useState("Hi! I’m VOXORA. Send a message or use the microphone to start talking.");
+  const [history, setHistory] = useState<Array<{ role: "user" | "assistant"; content: string }>>([]);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
-  const [voiceUnavailable, setVoiceUnavailable] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [notice, setNotice] = useState("");
 
-  function createLocalReply(message: string) {
-    const value = message.toLowerCase();
-    if (/hello|hi |hey|good morning|good evening/.test(value)) {
-      return "Hey! It’s good to hear from you. What would you like to talk about today?";
-    }
-    if (/your name|who are you/.test(value)) {
-      return "I’m the VOXORA browser demo. The full AI conversation engine is still being built.";
-    }
-    if (/how are you/.test(value)) {
-      return "I’m doing well, thanks for asking. How has your day been?";
-    }
-    if (/help|what can you do/.test(value)) {
-      return "This demo lets you try speaking, seeing your words transcribed, and hearing a spoken reply. The intelligent AI backend is a later build step.";
-    }
-    return "Thanks for sharing that. I’ve received your message. The full VOXORA AI will be able to understand context and have deeper conversations once its conversation engine is connected.";
-  }
-
-  function sendMessage(message = input) {
-    const clean = message.trim();
-    if (!clean) return;
-    setInput(clean);
-    setReply(createLocalReply(clean));
+  async function sendMessage(message = input) {
+    const clean = message.trim().slice(0, 2000);
+    if (!clean || loading) return;
+    const nextHistory = [...history, { role: "user" as const, content: clean }].slice(-12);
     setInput("");
+    setHistory(nextHistory);
+    setReply("Thinking…");
+    setLoading(true);
+    setNotice("");
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: nextHistory })
+      });
+      const data = await response.json() as { reply?: string; error?: string };
+      if (!response.ok || !data.reply) throw new Error(data.error || "The AI service is not ready yet.");
+      setReply(data.reply);
+      setHistory([...nextHistory, { role: "assistant", content: data.reply }].slice(-12));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to reach VOXORA right now.";
+      setReply("I couldn't reach the AI service. Please try again in a moment.");
+      setNotice(message);
+    } finally {
+      setLoading(false);
+    }
   }
 
   function startListening() {
     const SpeechRecognition = (window as SpeechWindow).SpeechRecognition || (window as SpeechWindow).webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      setVoiceUnavailable(true);
+      setNotice("Voice input is not supported in this browser. Try device dictation or type your message.");
       return;
     }
     const recognition = new SpeechRecognition();
@@ -84,18 +89,21 @@ function VoicePlayground() {
     recognition.interimResults = false;
     recognition.onresult = (event) => {
       const transcript = event.results[0]?.[0]?.transcript ?? "";
-      if (transcript) sendMessage(transcript);
+      if (transcript) void sendMessage(transcript);
     };
-    recognition.onerror = () => setListening(false);
+    recognition.onerror = () => {
+      setListening(false);
+      setNotice("Microphone input was interrupted. Check microphone permission and try again.");
+    };
     recognition.onend = () => setListening(false);
-    setVoiceUnavailable(false);
+    setNotice("");
     setListening(true);
     recognition.start();
   }
 
   function speakReply() {
     if (!("speechSynthesis" in window)) {
-      setVoiceUnavailable(true);
+      setNotice("Spoken playback is not supported in this browser.");
       return;
     }
     window.speechSynthesis.cancel();
@@ -112,25 +120,26 @@ function VoicePlayground() {
       <div className="playground-heading">
         <span className="eyebrow">TRY THE EXPERIENCE</span>
         <h2>Say something.<br /><span>Start a conversation.</span></h2>
-        <p>Test the voice controls in this early browser demo. No account or API key needed.</p>
+        <p>Talk or type and get a real AI response. Browser voice support may vary by device.</p>
       </div>
       <div className="playground-card">
-        <div className="playground-top"><span><i className="live-dot" /> VOXORA DEMO</span><small>LOCAL PREVIEW</small></div>
+        <div className="playground-top"><span><i className="live-dot" /> VOXORA AI</span><small>{loading ? "THINKING" : "VOICE CHAT"}</small></div>
         <div className={listening ? "demo-orb is-listening" : "demo-orb"}><AudioWaveform size={34} /></div>
-        <p className="demo-status">{listening ? "Listening… speak now" : speaking ? "Speaking…" : "Your conversation starts here"}</p>
-        <div className="demo-reply"><span>VOXORA</span><p>{reply}</p><button type="button" onClick={speakReply} aria-label="Speak reply"><Volume2 size={17} /></button></div>
-        <form className="demo-form" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
-          <input value={input} onChange={(event) => setInput(event.target.value)} placeholder="Type a message…" aria-label="Type a demo message" />
-          <button type="button" className="demo-mic" onClick={startListening} disabled={listening} aria-label="Start voice input"><Mic size={19} /></button>
-          <button type="submit" className="demo-send" aria-label="Send message"><ArrowRight size={18} /></button>
+        <p className="demo-status">{listening ? "Listening… speak now" : speaking ? "Speaking…" : loading ? "VOXORA is thinking…" : "Your conversation starts here"}</p>
+        <div className="demo-reply"><span>VOXORA</span><p>{reply}</p><button type="button" onClick={speakReply} aria-label="Speak reply" disabled={loading}><Volume2 size={17} /></button></div>
+        <form className="demo-form" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}>
+          <input value={input} onChange={(event) => setInput(event.target.value)} placeholder="Type a message…" aria-label="Type a message" maxLength={2000} disabled={loading} />
+          <button type="button" className="demo-mic" onClick={startListening} disabled={listening || loading} aria-label="Start voice input"><Mic size={19} /></button>
+          <button type="submit" className="demo-send" aria-label="Send message" disabled={loading || !input.trim()}><ArrowRight size={18} /></button>
         </form>
-        {voiceUnavailable && <small className="demo-note">Voice input or playback isn’t available in this browser. You can still type a message and try the demo.</small>}
-        <small className="demo-disclaimer">This is a scripted prototype, not the connected AI assistant. Voice support depends on your browser.</small>
+        {notice && <small className="demo-note">{notice}</small>}
+        <small className="demo-disclaimer">AI replies require the VOXORA Cloudflare AI service to be enabled. Voice input and playback use browser features.</small>
       </div>
     </section>
   );
 }
-\nfunction App() {
+
+function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [submitted, setSubmitted] = useState(false);
