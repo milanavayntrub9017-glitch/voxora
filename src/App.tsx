@@ -24,7 +24,113 @@ const features = [
   }
 ];
 
-function App() {
+
+
+type SpeechResultEvent = { results: ArrayLike<ArrayLike<{ transcript: string }>> };
+type SpeechRecognitionLike = {
+  lang: string;
+  interimResults: boolean;
+  onresult: ((event: SpeechResultEvent) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+type SpeechWindow = Window & {
+  SpeechRecognition?: new () => SpeechRecognitionLike;
+  webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+};
+
+function VoicePlayground() {
+  const [input, setInput] = useState("");
+  const [reply, setReply] = useState("Hi! I’m the VOXORA demo. Ask me something or tell me what’s on your mind.");
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [voiceUnavailable, setVoiceUnavailable] = useState(false);
+
+  function createLocalReply(message: string) {
+    const value = message.toLowerCase();
+    if (/hello|hi |hey|good morning|good evening/.test(value)) {
+      return "Hey! It’s good to hear from you. What would you like to talk about today?";
+    }
+    if (/your name|who are you/.test(value)) {
+      return "I’m the VOXORA browser demo. The full AI conversation engine is still being built.";
+    }
+    if (/how are you/.test(value)) {
+      return "I’m doing well, thanks for asking. How has your day been?";
+    }
+    if (/help|what can you do/.test(value)) {
+      return "This demo lets you try speaking, seeing your words transcribed, and hearing a spoken reply. The intelligent AI backend is a later build step.";
+    }
+    return "Thanks for sharing that. I’ve received your message. The full VOXORA AI will be able to understand context and have deeper conversations once its conversation engine is connected.";
+  }
+
+  function sendMessage(message = input) {
+    const clean = message.trim();
+    if (!clean) return;
+    setInput(clean);
+    setReply(createLocalReply(clean));
+    setInput("");
+  }
+
+  function startListening() {
+    const SpeechRecognition = (window as SpeechWindow).SpeechRecognition || (window as SpeechWindow).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setVoiceUnavailable(true);
+      return;
+    }
+    const recognition = new SpeechRecognition();
+    recognition.lang = "en-NG";
+    recognition.interimResults = false;
+    recognition.onresult = (event) => {
+      const transcript = event.results[0]?.[0]?.transcript ?? "";
+      if (transcript) sendMessage(transcript);
+    };
+    recognition.onerror = () => setListening(false);
+    recognition.onend = () => setListening(false);
+    setVoiceUnavailable(false);
+    setListening(true);
+    recognition.start();
+  }
+
+  function speakReply() {
+    if (!("speechSynthesis" in window)) {
+      setVoiceUnavailable(true);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(reply);
+    utterance.lang = "en-NG";
+    utterance.onstart = () => setSpeaking(true);
+    utterance.onend = () => setSpeaking(false);
+    utterance.onerror = () => setSpeaking(false);
+    window.speechSynthesis.speak(utterance);
+  }
+
+  return (
+    <section className="playground-section section-wrap" id="try-voxora">
+      <div className="playground-heading">
+        <span className="eyebrow">TRY THE EXPERIENCE</span>
+        <h2>Say something.<br /><span>Start a conversation.</span></h2>
+        <p>Test the voice controls in this early browser demo. No account or API key needed.</p>
+      </div>
+      <div className="playground-card">
+        <div className="playground-top"><span><i className="live-dot" /> VOXORA DEMO</span><small>LOCAL PREVIEW</small></div>
+        <div className={listening ? "demo-orb is-listening" : "demo-orb"}><AudioWaveform size={34} /></div>
+        <p className="demo-status">{listening ? "Listening… speak now" : speaking ? "Speaking…" : "Your conversation starts here"}</p>
+        <div className="demo-reply"><span>VOXORA</span><p>{reply}</p><button type="button" onClick={speakReply} aria-label="Speak reply"><Volume2 size={17} /></button></div>
+        <form className="demo-form" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
+          <input value={input} onChange={(event) => setInput(event.target.value)} placeholder="Type a message…" aria-label="Type a demo message" />
+          <button type="button" className="demo-mic" onClick={startListening} disabled={listening} aria-label="Start voice input"><Mic size={19} /></button>
+          <button type="submit" className="demo-send" aria-label="Send message"><ArrowRight size={18} /></button>
+        </form>
+        {voiceUnavailable && <small className="demo-note">Voice input or playback isn’t available in this browser. You can still type a message and try the demo.</small>}
+        <small className="demo-disclaimer">This is a scripted prototype, not the connected AI assistant. Voice support depends on your browser.</small>
+      </div>
+    </section>
+  );
+}
+\nfunction App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [submitted, setSubmitted] = useState(false);
@@ -61,7 +167,7 @@ function App() {
           <p className="hero-sub">A more natural kind of AI conversation is on the way. Meet VOXORA — voice-first, thoughtfully designed, and built around you.</p>
           <div className="hero-actions">
             <a className="button button-primary" href="#early-access">Get early access <ArrowRight size={17} /></a>
-            <a className="text-link" href="#how">Explore VOXORA <ArrowDown size={15} /></a>
+            <a className="text-link" href="#try-voxora">Try the demo <ArrowDown size={15} /></a>
           </div>
           <div className="hero-note"><ShieldCheck size={15} /> Built with privacy in mind</div>
         </div>
@@ -85,7 +191,7 @@ function App() {
         </div>
       </section>
 
-      <section className="trust-strip">
+      <VoicePlayground />\n\n      <section className="trust-strip">
         <div><span className="strip-icon"><Mic size={17} /></span><span>Voice-first experience</span></div>
         <div><span className="strip-icon"><ShieldCheck size={17} /></span><span>Privacy-conscious by design</span></div>
         <div><span className="strip-icon"><Sparkles size={17} /></span><span>Made for natural interaction</span></div>
