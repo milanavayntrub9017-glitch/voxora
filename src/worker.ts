@@ -304,7 +304,7 @@ async function callF5Space(apiName: string, data: unknown[], env: Env): Promise<
     body: JSON.stringify({ data })
   });
   if (!response.ok) {
-    const detail = (await response.text()).replace(/\\s+/g, " ").slice(0, 220);
+    const detail = (await response.text()).replace(/\s+/g, " ").slice(0, 220);
     throw new Error("The F5-TTS Space could not start " + apiName + " (HTTP " + response.status + ")" + (detail ? ": " + detail : "."));
   }
   const result = await response.json() as { event_id?: unknown };
