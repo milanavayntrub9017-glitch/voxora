@@ -1,4 +1,4 @@
-// Deployment refresh: ensure Cloudflare rebuilds the latest Workers AI response handling.
+// Deployment refresh after restoring the Cloudflare GitHub repository connection.
 type ChatMessage = {
   role: "user" | "assistant";
   content: string;
