@@ -297,11 +297,13 @@ async function uploadToF5Space(file: File, env: Env): Promise<Record<string, unk
   return { path: paths[0], meta: { _type: "gradio.FileData" } };
 }
 
-async function callF5Space(apiName: string, data: unknown[], env: Env): Promise<unknown> {
+async function callF5Space(apiName: string, data: unknown[], env: Env, sessionHash = crypto.randomUUID()): Promise<unknown> {
+  // Keep a single Gradio session across import_profiles and generate_speech.
+  // The Space stores the imported profile list and Radio choices in session state.
   const response = await fetch(F5_SPACE_URL + "/gradio_api/call/" + apiName, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...f5AuthHeaders(env) },
-    body: JSON.stringify({ data })
+    body: JSON.stringify({ data, session_hash: sessionHash })
   });
   if (!response.ok) {
     const detail = (await response.text()).replace(/\s+/g, " ").slice(0, 220);
@@ -312,10 +314,13 @@ async function callF5Space(apiName: string, data: unknown[], env: Env): Promise<
     throw new Error("The F5-TTS Space did not return a processing ID.");
   }
 
-  const eventsResponse = await fetch(
-    F5_SPACE_URL + "/gradio_api/call/" + apiName + "/" + encodeURIComponent(result.event_id),
-    { headers: { Accept: "text/event-stream", ...f5AuthHeaders(env) } }
+  const eventsUrl = new URL(
+    F5_SPACE_URL + "/gradio_api/call/" + apiName + "/" + encodeURIComponent(result.event_id)
   );
+  eventsUrl.searchParams.set("session_hash", sessionHash);
+  const eventsResponse = await fetch(eventsUrl.toString(), {
+    headers: { Accept: "text/event-stream", ...f5AuthHeaders(env) }
+  });
   if (!eventsResponse.ok) {
     throw new Error("The F5-TTS Space could not return the " + apiName + " result (HTTP " + eventsResponse.status + ").");
   }
@@ -400,7 +405,8 @@ async function handleGenerateSpeech(request: Request, env: Env): Promise<Respons
     // expects the selected Radio value (a profile path) and that returned state,
     // not the raw Gradio FileData upload object.
     const initialState = { profiles: [], history: [], workspace: null };
-    const imported = await callF5Space("import_profiles", [[fileData.path], initialState], env);
+    const gradioSession = crypto.randomUUID();
+    const imported = await callF5Space("import_profiles", [[fileData.path], initialState], env, gradioSession);
     if (!Array.isArray(imported) || imported.length < 3) {
       throw new Error("F5-TTS imported the ZIP but returned an unexpected voice-library response.");
     }
@@ -416,7 +422,8 @@ async function handleGenerateSpeech(request: Request, env: Env): Promise<Respons
     const result = await callF5Space(
       "generate_speech",
       [text.trim(), selectedProfile, speedValue, "High", 0.5, appState],
-      env
+      env,
+      gradioSession
     );
     return await fetchF5Output(result, "voxora-generated-speech.wav", "audio/wav", env);
   } catch (error) {
