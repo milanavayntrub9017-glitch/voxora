@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import CallWorkspace from "./CallWorkspace";
 import {
   ArrowDown, ArrowRight, AudioLines, AudioWaveform, Check, Copy,
   Headphones, LockKeyhole, Menu, Mic, RefreshCw, ShieldCheck, Sparkles,
@@ -532,6 +533,7 @@ function App() {
         </div>
       </section>
 
+      <CallWorkspace />
       <VoicePlayground />\n\n      <section className="trust-strip">
         <div><span className="strip-icon"><Mic size={17} /></span><span>Voice-first experience</span></div>
         <div><span className="strip-icon"><ShieldCheck size={17} /></span><span>Privacy-conscious by design</span></div>
