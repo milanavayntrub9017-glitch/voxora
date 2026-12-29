@@ -154,7 +154,8 @@ function VoicePlayground() {
     if (liveModeRef.current) toggleLiveMode();
     setActiveConversationId(chat.id);
     setHistory(chat.messages.slice(-12));
-    setReply(chat.messages.filter((item) => item.role === "assistant").at(-1)?.content ||
+    const assistantMessages = chat.messages.filter((item) => item.role === "assistant");
+    setReply(assistantMessages[assistantMessages.length - 1]?.content ||
       "Pick up where you left off. What would you like to discuss?");
     setInput("");
     setNotice("Conversation opened.");
