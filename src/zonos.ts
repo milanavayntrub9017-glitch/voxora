@@ -15,6 +15,7 @@ type ZonosEngineModule = {
 
 let modulePromise: Promise<ZonosEngineModule> | null = null;
 let initPromise: Promise<void> | null = null;
+let progressListenerRegistered = false;
 
 function loadEngine(): Promise<ZonosEngineModule> {
   if (!modulePromise) {
@@ -75,7 +76,10 @@ export async function generateZonosSpeech(
   onProgress("Starting ZONOS on this device. The first download can be large; keep VOXORA open.");
   await initPromise;
 
-  engine.engine.onEncoderProgress((progress) => onProgress(describeProgress(progress)));
+  if (!progressListenerRegistered) {
+    engine.engine.onEncoderProgress((progress) => onProgress(describeProgress(progress)));
+    progressListenerRegistered = true;
+  }
   onProgress("Preparing your voice sample for ZONOS…");
   const speakerAudio = await toBase64(reference);
 
