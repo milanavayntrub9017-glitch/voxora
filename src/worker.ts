@@ -298,13 +298,14 @@ async function uploadToF5Space(file: File, env: Env): Promise<Record<string, unk
 }
 
 async function callF5Space(apiName: string, data: unknown[], env: Env): Promise<unknown> {
-  const response = await fetch(F5_SPACE_URL + "/gradio_api/call/v2/" + apiName, {
+  const response = await fetch(F5_SPACE_URL + "/gradio_api/call/" + apiName, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...f5AuthHeaders(env) },
     body: JSON.stringify({ data })
   });
   if (!response.ok) {
-    throw new Error("The F5-TTS Space could not start " + apiName + " (HTTP " + response.status + ").");
+    const detail = (await response.text()).replace(/\\s+/g, " ").slice(0, 220);
+    throw new Error("The F5-TTS Space could not start " + apiName + " (HTTP " + response.status + ")" + (detail ? ": " + detail : "."));
   }
   const result = await response.json() as { event_id?: unknown };
   if (typeof result.event_id !== "string" || !result.event_id) {
