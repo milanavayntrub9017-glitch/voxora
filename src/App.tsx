@@ -227,8 +227,12 @@ function VoicePlayground() {
         startListening();
       }, 250);
     } else {
-      manualInterruptRef.current = false;
-      setNotice("Speech stopped. Tap the microphone to speak.");
+      setNotice("Speech interrupted. You can speak now.");
+      listenTimerRef.current = window.setTimeout(() => {
+        listenTimerRef.current = null;
+        manualInterruptRef.current = false;
+        startListening();
+      }, 250);
     }
   }
 
