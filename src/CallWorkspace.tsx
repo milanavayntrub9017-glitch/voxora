@@ -12,6 +12,7 @@ type CallSetup = {
   dynamics: string;
   customDynamics: string;
   topic: string;
+  briefing?: string;
   language: string;
   opening: string;
   updatedAt: number;
@@ -192,13 +193,27 @@ export default function CallWorkspace() {
       setNotice("Add the caller's name and today's topic before saving.");
       return;
     }
-    const item = { ...setup, id: setup.id || `call-${Date.now()}`, updatedAt: Date.now() };
+    const item = { ...setup, briefing: analysis, id: setup.id || `call-${Date.now()}`, updatedAt: Date.now() };
     const next = [item, ...saved.filter((entry) => entry.id !== item.id)].slice(0, 20);
     setSaved(next);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem("voxora-active-call-context", JSON.stringify({
+        callerProfileId: selectedCallerProfileId,
+        callerName: item.callerName,
+        yourName: item.yourName,
+        aboutYou: item.aboutYou,
+        aboutCaller: item.aboutCaller,
+        dynamics: item.dynamics === "Custom" ? item.customDynamics : item.dynamics,
+        topic: item.topic,
+        language: item.language,
+        opening: item.opening,
+        briefing: item.briefing || "",
+        updatedAt: Date.now()
+      }));
+      window.dispatchEvent(new Event("voxora-call-context-updated"));
       setSetup(item);
-      setNotice("Call context saved on this device.");
+      setNotice("Call context saved and connected to VOXORA. Your saved caller profile remains separate.");
     } catch {
       setNotice("This device could not save the setup. Try shorter notes or remove older saved setups.");
     }
@@ -207,8 +222,26 @@ export default function CallWorkspace() {
   function openSetup(item: CallSetup) {
     setSetup(item);
     setImages([]);
-    setAnalysis("");
-    setNotice("Saved call context opened. Add today's new screenshots and details before analysing.");
+    setAnalysis(item.briefing || "");
+    try {
+      localStorage.setItem("voxora-active-call-context", JSON.stringify({
+        callerProfileId: selectedCallerProfileId,
+        callerName: item.callerName,
+        yourName: item.yourName,
+        aboutYou: item.aboutYou,
+        aboutCaller: item.aboutCaller,
+        dynamics: item.dynamics === "Custom" ? item.customDynamics : item.dynamics,
+        topic: item.topic,
+        language: item.language,
+        opening: item.opening,
+        briefing: item.briefing || "",
+        updatedAt: Date.now()
+      }));
+      window.dispatchEvent(new Event("voxora-call-context-updated"));
+      setNotice("Saved call context loaded and connected to VOXORA.");
+    } catch {
+      setNotice("Saved call context opened, but could not be connected to the voice session.");
+    }
   }
 
   function deleteSetup(id: string) {
