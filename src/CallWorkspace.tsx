@@ -18,7 +18,9 @@ type CallSetup = {
 };
 
 type Screenshot = { name: string; url: string; size: number; file: File };
+type CallerProfile = { id: string; callerName: string; aboutCaller: string; dynamics: string; customDynamics: string; language: string; opening: string; updatedAt: number };
 const STORAGE_KEY = "voxora-call-setups";
+const CALLER_PROFILE_KEY = "voxora-caller-profiles";
 
 const emptySetup = (): CallSetup => ({
   id: "", title: "", yourName: "", aboutYou: "", callerName: "", aboutCaller: "",
@@ -36,6 +38,10 @@ export default function CallWorkspace() {
       return Array.isArray(parsed) ? parsed.slice(0, 20) : [];
     } catch { return []; }
   });
+  const [callerProfiles, setCallerProfiles] = useState<CallerProfile[]>(() => {
+    try { const value = JSON.parse(localStorage.getItem(CALLER_PROFILE_KEY) || "[]"); return Array.isArray(value) ? value.slice(0, 30) : []; } catch { return []; }
+  });
+  const [selectedCallerProfileId, setSelectedCallerProfileId] = useState("");
   const [images, setImages] = useState<Screenshot[]>([]);
   const [notice, setNotice] = useState("");
   const [analysis, setAnalysis] = useState("");
@@ -43,6 +49,30 @@ export default function CallWorkspace() {
 
   function update<K extends keyof CallSetup>(key: K, value: CallSetup[K]) {
     setSetup((current) => ({ ...current, [key]: value }));
+  }
+
+  function saveCallerProfile() {
+    if (!setup.callerName.trim()) { setNotice("Enter the caller's name before saving their profile."); return; }
+    const id = selectedCallerProfileId || "caller-" + Date.now();
+    const profile: CallerProfile = { id, callerName: setup.callerName.trim(), aboutCaller: setup.aboutCaller, dynamics: setup.dynamics, customDynamics: setup.customDynamics, language: setup.language, opening: setup.opening, updatedAt: Date.now() };
+    const next = [profile, ...callerProfiles.filter((item) => item.id !== id)].slice(0, 30);
+    try { localStorage.setItem(CALLER_PROFILE_KEY, JSON.stringify(next)); setCallerProfiles(next); setSelectedCallerProfileId(id); setNotice("Caller profile saved on this device. You can reuse it for future conversations."); }
+    catch { setNotice("Could not save this caller profile. Try shorter notes or clear some browser storage."); }
+  }
+
+  function loadCallerProfile(id: string) {
+    setSelectedCallerProfileId(id);
+    const profile = callerProfiles.find((item) => item.id === id);
+    if (!profile) return;
+    setSetup((current) => ({ ...current, callerName: profile.callerName, aboutCaller: profile.aboutCaller, dynamics: profile.dynamics, customDynamics: profile.customDynamics, language: profile.language, opening: profile.opening, title: current.title || "Conversation with " + profile.callerName }));
+    setAnalysis("");
+    setNotice("Caller profile loaded. Add today's topic to prepare this conversation.");
+  }
+
+  function deleteCallerProfile(id: string) {
+    const next = callerProfiles.filter((item) => item.id !== id);
+    try { localStorage.setItem(CALLER_PROFILE_KEY, JSON.stringify(next)); setCallerProfiles(next); if (selectedCallerProfileId === id) setSelectedCallerProfileId(""); setNotice("Caller profile deleted from this device."); }
+    catch { setNotice("Could not delete this caller profile."); }
   }
 
   function addImages(files: FileList | null) {
@@ -224,6 +254,20 @@ export default function CallWorkspace() {
             <textarea value={setup.customDynamics} onChange={(e) => update("customDynamics", e.target.value)} placeholder="Describe the relationship, tone, boundaries and how you want the conversation to flow…" maxLength={1200} rows={3} />
           </label>}
 
+          <div className="call-caller-profile-tools">
+            <label className="call-field">Reusable caller profiles
+              <select value={selectedCallerProfileId} onChange={(event) => loadCallerProfile(event.target.value)}>
+                <option value="">Choose a saved caller profile</option>
+                {callerProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.callerName}</option>)}
+              </select>
+            </label>
+            <div className="call-caller-profile-actions">
+              <button type="button" className="call-save-button" onClick={saveCallerProfile}><Users size={16} /> {selectedCallerProfileId ? "Update caller profile" : "Save caller profile"}</button>
+              {selectedCallerProfileId && <button type="button" className="call-quiet-button" onClick={() => deleteCallerProfile(selectedCallerProfileId)}><Trash2 size={14} /> Delete profile</button>}
+            </div>
+            <small className="call-local-note">Stores their name, relationship, background and preferred conversation style privately in this browser. Today's topic stays separate.</small>
+          </div>
+
           <label className="call-field">What is today's conversation about?
             <textarea value={setup.topic} onChange={(e) => update("topic", e.target.value)} placeholder="Tell VOXORA what you and this person are discussing, what has happened so far and what outcome you want…" maxLength={2400} rows={5} />
           </label>
@@ -292,6 +336,15 @@ export default function CallWorkspace() {
             ))}
             <small className="call-local-note">Up to 20 setups · saved on this device</small>
           </div>
+          {callerProfiles.length > 0 && <div className="call-saved-card call-caller-profile-list">
+            <div className="call-card-heading"><div><span className="call-step">REUSABLE CONTACTS</span><h3>Caller profiles</h3></div><Users size={19} /></div>
+            {callerProfiles.map((profile) => <div className="call-saved-item" key={profile.id}>
+              <button type="button" onClick={() => loadCallerProfile(profile.id)}><strong>{profile.callerName}</strong><small>{profile.dynamics === "Custom" ? profile.customDynamics : profile.dynamics}</small></button>
+              <button type="button" className="call-delete-button" onClick={() => deleteCallerProfile(profile.id)} aria-label={"Delete " + profile.callerName + " profile"}><Trash2 size={14} /></button>
+            </div>)}
+            <small className="call-local-note">Up to 30 profiles · stored on this device</small>
+          </div>}
+
           <div className="call-next-card call-safety-card">
             <ShieldCheck size={19} />
             <p>Voice cloning will only be available for voices you own or have explicit permission to clone. AI-generated speech must not be used to secretly impersonate someone.</p>
