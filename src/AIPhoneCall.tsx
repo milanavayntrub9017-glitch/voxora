@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AudioWaveform, Mic, Phone, PhoneOff, Send, ShieldCheck, Volume2, LoaderCircle, Headphones, Square, Copy, ExternalLink } from "lucide-react";
 import "./ai-phone-call.css";
+import { generateZonosSpeech } from "./zonos";
 
 type Message = { role: "user" | "assistant"; content: string };
 type CallContext = {
@@ -53,6 +54,7 @@ function blobToBase64(blob: Blob): Promise<string> {
 
 export default function AIPhoneCall() {
   const [profile, setProfile] = useState<File | null>(null);
+  const [zonosReference, setZonosReference] = useState<File | null>(null);
   const [consent, setConsent] = useState(false);
   const [active, setActive] = useState(false);
   const [listening, setListening] = useState(false);
@@ -283,7 +285,7 @@ export default function AIPhoneCall() {
 
   async function sendMessage(raw = message) {
     const clean = raw.trim().slice(0, 2000);
-    if (!clean || !activeRef.current || !profile || !consent || busyRef.current) return;
+    if (!clean || !activeRef.current || (!profile && !zonosReference) || !consent || busyRef.current) return;
     stopMicrophone();
     const next = [...messagesRef.current, { role: "user" as const, content: clean }].slice(-12);
     messagesRef.current = next;
@@ -312,32 +314,52 @@ export default function AIPhoneCall() {
       messagesRef.current = updated;
       setMessages(updated);
 
-      const speech = new FormData();
-      speech.append("profile", profile, profile.name);
-      speech.append("text", data.reply);
-      speech.append("speed", "1");
-      setNotice("VOXORA is preparing your cloned voice response…");
-      const speechResponse = await fetch("/api/generate-speech", { method: "POST", body: speech });
-      if (!speechResponse.ok) {
-        const errorData = await speechResponse.json().catch(() => ({})) as { error?: string };
-        const detail = errorData.error || "Voice generation is temporarily unavailable.";
-        const quotaLimited = /zerogpu|free.{0,30}quota|quota.{0,30}(exceed|limit)|exceeded.{0,30}quota/i.test(detail);
-        if (quotaLimited && "speechSynthesis" in window) {
-          setDeviceVoiceText(data.reply);
-          setDeviceVoiceActive(true);
-          setNotice("F5-TTS free GPU quota is temporarily exhausted. Tap Play device voice to hear this reply; it will not be the cloned voice.");
-          playDeviceVoice(data.reply);
-        } else {
-          setNotice(detail + " Your text reply is saved above. You can read it or continue by typing.");
+      let generatedAudio: Blob | null = null;
+      let zonosFailure = "";
+      if (zonosReference) {
+        try {
+          generatedAudio = await generateZonosSpeech(data.reply, zonosReference, setNotice);
+        } catch (error) {
+          zonosFailure = error instanceof Error ? error.message : "ZONOS could not generate speech.";
+          if (profile) setNotice(zonosFailure + " Trying the F5-TTS fallback…");
         }
-        return;
       }
-      const blob = await speechResponse.blob();
-      if (!blob.size) throw new Error("The generated voice response was empty. Your text reply is saved above.");
-      const url = URL.createObjectURL(blob);
-      setAudioUrl(url);
-      setDeviceVoiceActive(false);
-      setNotice("VOXORA is speaking in your cloned voice. You can interrupt at any time.");
+
+      if (!generatedAudio && profile) {
+        const speech = new FormData();
+        speech.append("profile", profile, profile.name);
+        speech.append("text", data.reply);
+        speech.append("speed", "1");
+        setNotice(zonosFailure ? "ZONOS was unavailable. Trying your F5-TTS voice profile…" : "VOXORA is preparing your F5-TTS voice response…");
+        const speechResponse = await fetch("/api/generate-speech", { method: "POST", body: speech });
+        if (speechResponse.ok) {
+          generatedAudio = await speechResponse.blob();
+          if (!generatedAudio.size) throw new Error("The F5-TTS voice response was empty. Your text reply is saved above.");
+        } else {
+          const errorData = await speechResponse.json().catch(() => ({})) as { error?: string };
+          const detail = errorData.error || "F5-TTS voice generation is temporarily unavailable.";
+          if (!zonosFailure) zonosFailure = detail;
+          else zonosFailure += " F5-TTS fallback: " + detail;
+          setNotice(zonosFailure + " Your text reply is saved above.");
+        }
+      }
+
+      if (generatedAudio) {
+        const url = URL.createObjectURL(generatedAudio);
+        setAudioUrl(url);
+        setDeviceVoiceText("");
+        setDeviceVoiceActive(false);
+        setNotice(zonosReference && !zonosFailure
+          ? "VOXORA is speaking with your ZONOS voice. You can interrupt at any time."
+          : "VOXORA is speaking with your available voice engine. You can interrupt at any time.");
+      } else if ("speechSynthesis" in window) {
+        setDeviceVoiceText(data.reply);
+        setDeviceVoiceActive(true);
+        setNotice((zonosFailure ? zonosFailure + " " : "") + "Using your iPhone's built-in voice as a temporary fallback. This is not the cloned voice.");
+        playDeviceVoice(data.reply);
+      } else {
+        setNotice((zonosFailure ? zonosFailure + " " : "") + "Your text reply is saved above. Voice generation is unavailable right now.");
+      }
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "The call response could not be completed.");
     } finally {
@@ -367,8 +389,8 @@ export default function AIPhoneCall() {
   }
 
   function startCall() {
-    if (!profile || !consent) {
-      setNotice("Choose your voice profile and confirm you have permission to use it first.");
+    if ((!profile && !zonosReference) || !consent) {
+      setNotice("Choose a ZONOS audio sample or an F5-TTS profile, and confirm you have permission to use that voice.");
       return;
     }
     activeRef.current = true;
@@ -376,7 +398,7 @@ export default function AIPhoneCall() {
     setElapsed(0);
     messagesRef.current = [];
     setMessages([]);
-    setNotice("Session started. Tap Speak or type your first message.");
+    setNotice(zonosReference ? "Session started. ZONOS will generate voice replies on this device after its first model download." : "Session started. Tap Speak or type your first message.");
   }
 
   function endCall() {
@@ -438,16 +460,21 @@ export default function AIPhoneCall() {
           {context.briefing && <small>Conversation briefing connected</small>}
         </div>}
         <div className="ai-call-profile">
-          <label>F5-TTS voice profile (.zip)
+          <label>ZONOS voice sample (audio file)
+            <input type="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.ogg" disabled={active || busy}
+              onChange={(event) => setZonosReference(event.target.files?.[0] || null)} />
+          </label>
+          <div className="ai-call-file-name">{zonosReference ? zonosReference.name : "Choose a clear 5–15 second recording of the permitted speaker"}</div>
+          <label className="ai-call-f5-fallback">F5-TTS fallback voice profile (.zip, optional)
             <input type="file" accept=".zip,application/zip,application/x-zip-compressed" disabled={active || busy}
               onChange={(event) => setProfile(event.target.files?.[0] || null)} />
           </label>
-          <div className="ai-call-file-name">{profile ? profile.name : "Choose your saved voice profile ZIP"}</div>
+          <div className="ai-call-file-name">{profile ? profile.name : "Optional: keep your existing F5-TTS ZIP as a backup"}</div>
           <label className="ai-call-consent">
             <input type="checkbox" checked={consent} disabled={active || busy} onChange={(event) => setConsent(event.target.checked)} />
             <span>I am the speaker or have explicit permission to use this voice profile for AI-generated speech.</span>
           </label>
-          <p><ShieldCheck size={15} /> Your voice ZIP is sent to the connected F5-TTS Space only when a reply is generated. It is not saved to VOXORA's database.</p>
+          <p><ShieldCheck size={15} /> ZONOS processes the selected audio sample locally in this browser after downloading its model files. If you add the optional F5-TTS ZIP, it is sent to the connected F5-TTS Space only when that fallback is needed.</p>
         </div>
         <div className="ai-call-transcript" aria-live="polite">
           {messages.length ? messages.map((item, index) => (
@@ -457,7 +484,7 @@ export default function AIPhoneCall() {
           )) : <div className="ai-call-empty">Your conversation will appear here after you begin.</div>}
         </div>
         {audioUrl && <div className="ai-call-audio">
-          <Volume2 size={17} /><span>VOXORA cloned voice response</span>
+          <Volume2 size={17} /><span>VOXORA generated voice response</span>
           <audio ref={audioRef} controls src={audioUrl} onEnded={handleAudioEnded}>Audio playback is not supported by this browser.</audio>
         </div>}
         {deviceVoiceText && <div className="ai-call-audio ai-call-device-voice">
@@ -493,7 +520,7 @@ export default function AIPhoneCall() {
           <button type="submit" disabled={busy || !message.trim()} aria-label="Send message"><Send size={18} /></button>
         </form>}
         <div className="ai-call-controls">
-          {!active ? <button type="button" className="ai-call-start" onClick={startCall} disabled={!profile || !consent}>
+          {!active ? <button type="button" className="ai-call-start" onClick={startCall} disabled={(!profile && !zonosReference) || !consent}>
             <Phone size={17} /> Start AI call session
           </button> : <>
             <button type="button" className="ai-call-mic" onClick={startListening} disabled={busy || listening}>
@@ -508,7 +535,7 @@ export default function AIPhoneCall() {
           </>}
         </div>
         {notice && <p className="ai-call-notice" role="status">{notice}</p>}
-        <small className="ai-call-disclaimer">This is still a turn-by-turn AI voice session, not a phone-network call or full-duplex live audio. Automatic listening uses browser speech recognition where available, otherwise short microphone recordings and VOXORA's existing Whisper transcription endpoint. If the F5-TTS free GPU quota runs out, VOXORA can use your device's built-in voice as a temporary fallback; that voice is not cloned.</small>
+        <small className="ai-call-disclaimer">This is a turn-by-turn AI voice session, not a phone-network call or full-duplex live audio. ZONOS runs locally in a WebGPU-capable browser; its first model download is large and later sessions can reuse the browser cache. F5-TTS and your iPhone's built-in voice remain fallbacks.</small>
       </div>
     </section>
   );
