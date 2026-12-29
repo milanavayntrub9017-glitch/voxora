@@ -78,6 +78,8 @@ export default function LiveCoach() {
         transcriptRef.current = next.slice(-12000);
         setTranscript(transcriptRef.current);
         setNotice("New speech transcribed. You can request a suggestion when you need one.");
+      } else {
+        setNotice("Audio reached transcription, but no clear words were detected. Speak closer to the phone and try a full sentence.");
       }
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not transcribe this audio segment.");
