@@ -300,7 +300,7 @@ async function uploadToF5Space(file: File, env: Env): Promise<Record<string, unk
 async function callF5Space(apiName: string, data: unknown[], env: Env): Promise<unknown> {
   const response = await fetch(F5_SPACE_URL + "/gradio_api/call/v2/" + apiName, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...f5AuthHeaders(env) },
     body: JSON.stringify({ data })
   });
   if (!response.ok) {
@@ -412,6 +412,9 @@ export default {
     if (url.pathname === "/api/analyze-chat") return handleChatAnalysis(request, env);
     if (url.pathname === "/api/voice-profile") return handleVoiceProfile(request, env);
     if (url.pathname === "/api/generate-speech") return handleGenerateSpeech(request, env);
+    if (url.pathname === "/api/voice-status" && request.method === "GET") {
+      return json({ configured: Boolean(env.HF_TOKEN) });
+    }
     return env.ASSETS.fetch(request);
   }
 };
