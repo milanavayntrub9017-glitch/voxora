@@ -219,7 +219,7 @@ export default function AIPhoneCall() {
   }
 
   async function startListening() {
-    if (!activeRef.current || busyRef.current || listening) return;
+    if (!activeRef.current || busyRef.current || listening || translating) return;
     if (audioRef.current && !audioRef.current.paused) {
       audioRef.current.pause();
       setSpeaking(false);
@@ -665,13 +665,13 @@ export default function AIPhoneCall() {
           {!active ? <button type="button" className="ai-call-start" onClick={startCall} disabled={(!profile && !zonosReference) || !consent}>
             <Phone size={17} /> Start AI call session
           </button> : <>
-            <button type="button" className="ai-call-mic" onClick={startListening} disabled={busy || listening}>
+            <button type="button" className="ai-call-mic" onClick={startListening} disabled={busy || listening || translating}>
               <Mic size={17} /> {listening ? "Listening…" : "Speak"}
             </button>
             {speaking && <button type="button" className="ai-call-interrupt" onClick={interruptAndListen}>
               <Square size={15} /> Interrupt
             </button>}
-            <button type="button" className="ai-call-end" onClick={endCall} disabled={busy}>
+            <button type="button" className="ai-call-end" onClick={endCall} disabled={busy || translating}>
               <PhoneOff size={17} /> End session
             </button>
           </>}
