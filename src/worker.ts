@@ -400,7 +400,7 @@ async function handleGenerateSpeech(request: Request, env: Env): Promise<Respons
     // expects the selected Radio value (a profile path) and that returned state,
     // not the raw Gradio FileData upload object.
     const initialState = { profiles: [], history: [], workspace: null };
-    const imported = await callF5Space("import_profiles", [[fileData], initialState], env);
+    const imported = await callF5Space("import_profiles", [[fileData.path], initialState], env);
     if (!Array.isArray(imported) || imported.length < 3) {
       throw new Error("F5-TTS imported the ZIP but returned an unexpected voice-library response.");
     }
