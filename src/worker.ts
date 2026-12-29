@@ -101,7 +101,7 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
     "Preferred opening: " + safeContext(call.opening, 100),
     briefing ? "Conversation briefing:\n" + briefing : "",
     previousConversations ? "PREVIOUS CONVERSATIONS WITH THIS CALLER (historical context; newer messages may be more relevant):\n" + previousConversations : "",
-    "Use this context to help the user understand the conversation and suggest natural things they can say." Keep suggestions grounded in the provided messages. Do not invent facts or assume motives. Do not impersonate the user or claim that AI-generated speech is the user's own. If the user asks for a suggested reply, phrase it as something the user may choose to say."
+    "Use this context to help the user understand the conversation and suggest natural things they can say. Keep suggestions grounded in the provided messages. Do not invent facts or assume motives. Do not impersonate the user or claim that AI-generated speech is the user's own. If the user asks for a suggested reply, phrase it as something the user may choose to say."
   ].join("\n") : "";
   try {
     const result = await env.AI.run("@cf/zai-org/glm-4.7-flash", {
