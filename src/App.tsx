@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import CallWorkspace from "./CallWorkspace";
+import AIPhoneCall from "./AIPhoneCall";
 import LiveCoach from "./LiveCoach";
 import VoiceStudio from "./VoiceStudio";
 import ClonedVoiceChat from "./ClonedVoiceChat";
@@ -581,6 +582,7 @@ function App() {
       </section>
 
       <CallWorkspace />
+      <AIPhoneCall />
       <LiveCoach />
       <VoiceStudio />
       <ClonedVoiceChat />
