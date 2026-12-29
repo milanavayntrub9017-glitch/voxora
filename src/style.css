@@ -69,3 +69,14 @@
 .interrupt-button{width:100%;margin-top:10px;min-height:43px;display:flex;align-items:center;justify-content:center;gap:9px;border:1px solid rgba(220,156,255,.32);border-radius:11px;background:rgba(180,111,255,.13);color:#eadfff;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
 .interrupt-button:active{transform:scale(.99);background:rgba(180,111,255,.22)}
 @media(prefers-reduced-motion:reduce){.demo-orb::after,.demo-orb.is-speaking{animation:none}}
+
+
+/* VOXORA 2.2 conversation tools */
+.reply-actions{display:flex;gap:9px;margin:9px 0 17px}
+.reply-actions button{display:inline-flex;align-items:center;gap:7px;padding:8px 11px;border:1px solid rgba(255,255,255,.1);border-radius:9px;background:rgba(255,255,255,.035);color:#bdb4d0;font:inherit;font-size:10px;cursor:pointer}
+.reply-actions button:hover,.conversation-starters button:hover{border-color:rgba(181,153,255,.42);color:#eee6ff;background:rgba(150,122,255,.12)}
+.reply-actions button:disabled,.conversation-starters button:disabled{opacity:.45;cursor:not-allowed}
+.conversation-starters{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:0 0 15px}
+.conversation-starters>span{width:100%;font-size:9px;letter-spacing:.14em;color:#807990;font-weight:700;margin-bottom:2px}
+.conversation-starters button{padding:7px 9px;border:1px solid rgba(255,255,255,.09);border-radius:999px;background:rgba(255,255,255,.025);color:#aaa2bd;font:inherit;font-size:10px;cursor:pointer}
+@media(max-width:600px){.reply-actions button{min-height:36px}.conversation-starters{gap:6px}.conversation-starters button{font-size:9px;padding:8px 9px}}
