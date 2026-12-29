@@ -54,3 +54,9 @@
 
 .ai-call-device-voice{background:rgba(192,75,255,.08);color:#e0d3ff}
 .ai-call-device-voice button{grid-column:1/-1;justify-self:start;padding:7px 11px;border:1px solid rgba(192,75,255,.3);border-radius:9px;background:rgba(124,92,255,.16);color:#e9ddff;font:inherit;font-size:11px}
+
+
+.ai-call-zonos-note{grid-column:1/-1;display:grid;gap:8px;padding:12px;margin-top:5px;border:1px solid rgba(167,139,250,.18);border-radius:12px;background:rgba(124,92,255,.07)}
+.ai-call-zonos-note strong{font-size:12px;color:#eee9ff}
+.ai-call-zonos-note small{font-size:11px;line-height:1.55;color:#aaa3bc}
+.ai-call-zonos-note button{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;padding:10px 12px;border:1px solid rgba(167,139,250,.26);border-radius:10px;background:rgba(124,92,255,.16);color:#e9ddff;font:inherit;font-size:11px;cursor:pointer}
