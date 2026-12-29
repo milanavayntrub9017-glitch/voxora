@@ -42,6 +42,7 @@ export default function LiveCoach() {
   const [suggesting, setSuggesting] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [suggestion, setSuggestion] = useState("");
+  const [speaking, setSpeaking] = useState(false);
   const [notice, setNotice] = useState("");
   const [context, setContext] = useState<ActiveCallContext | null>(readContext);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -118,7 +119,7 @@ export default function LiveCoach() {
         recorderRef.current = null;
         setListening(false);
       };
-      recorder.start(9000);
+      recorder.start(5000);
       setListening(true);
       setNotice("Listening in short audio segments. Use speakerphone so the microphone can hear both sides.");
     } catch (error) {
@@ -165,8 +166,39 @@ export default function LiveCoach() {
     }
   }
 
+  function speakSuggestion() {
+    if (!suggestion.trim()) return;
+    if (!("speechSynthesis" in window)) {
+      setNotice("Voice playback is not supported in this browser.");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(suggestion);
+    utterance.lang = context?.language === "French" ? "fr-FR"
+      : context?.language === "Spanish" ? "es-ES"
+      : context?.language === "Igbo" ? "en-NG"
+      : context?.language === "Yoruba" ? "en-NG"
+      : context?.language === "Hausa" ? "en-NG" : "en-NG";
+    utterance.rate = 1;
+    utterance.pitch = 1;
+    utterance.onstart = () => setSpeaking(true);
+    utterance.onend = () => setSpeaking(false);
+    utterance.onerror = () => {
+      setSpeaking(false);
+      setNotice("VOXORA could not play the voice. Check your phone's silent mode and audio output.");
+    };
+    window.speechSynthesis.speak(utterance);
+    setNotice("VOXORA is speaking the suggested reply.");
+  }
+
+  function stopSpeaking() {
+    window.speechSynthesis?.cancel();
+    setSpeaking(false);
+  }
+
   function clearSession() {
     if (listening) stopListening();
+    stopSpeaking();
     transcriptRef.current = "";
     setTranscript("");
     setSuggestion("");
@@ -208,6 +240,11 @@ export default function LiveCoach() {
           <div className="live-coach-panel live-coach-suggestion">
             <div className="live-coach-panel-heading"><strong>Suggested response</strong><Sparkles size={15} /></div>
             <div className="live-coach-transcript">{suggestion || "When you have enough context, tap “Get suggestion”. VOXORA will use the active caller briefing if one is connected."}</div>
+            {suggestion && <div className="live-coach-voice-actions">
+              <button type="button" className="live-coach-secondary" onClick={speaking ? stopSpeaking : speakSuggestion}>
+                {speaking ? <Square size={15} /> : <AudioLines size={16} />} {speaking ? "Stop voice" : "Speak suggestion"}
+              </button>
+            </div>}
           </div>
         </div>
         <div className="live-coach-footer">
