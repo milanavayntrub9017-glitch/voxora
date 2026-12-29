@@ -8,7 +8,7 @@ type Message = { role: "user" | "assistant"; content: string };
 type CallContext = {
   callerName?: string; yourName?: string; aboutYou?: string; aboutCaller?: string;
   dynamics?: string; topic?: string; language?: string; opening?: string;
-  briefing?: string; callerProfileId?: string; previousConversations?: string; updatedAt?: number;
+  briefing?: string; personalityStyle?: string; speakingStyle?: string; callerProfileId?: string; previousConversations?: string; updatedAt?: number;
 };
 type RecognitionResult = { results: ArrayLike<ArrayLike<{ transcript: string }>> };
 type Recognition = {
