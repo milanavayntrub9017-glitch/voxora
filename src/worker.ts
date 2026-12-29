@@ -324,7 +324,7 @@ async function callF5Space(apiName: string, data: unknown[], env: Env): Promise<
     const eventName = block.match(/^event:\s*(.+)$/m)?.[1]?.trim();
     const dataText = block.split(/\r?\n/).filter((line) => line.startsWith("data:"))
       .map((line) => line.slice(5).trim()).join("\n");
-    if (eventName === "error") throw new Error("F5-TTS reported an error while processing the request.");
+    if (eventName === "error") throw new Error("F5-TTS processing error" + (dataText ? ": " + dataText.slice(0, 220) : ". The Space did not provide error details."));
     if (eventName === "complete" && dataText) {
       try { return JSON.parse(dataText) as unknown; }
       catch { throw new Error("The F5-TTS Space returned an unreadable result."); }
