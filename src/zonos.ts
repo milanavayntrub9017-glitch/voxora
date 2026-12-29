@@ -63,7 +63,7 @@ function explainZonosError(error: unknown, stage: string): string {
   return [
     "Stage: " + stage,
     name + ": " + message,
-    item.cause ? "Cause: " + String(item.cause) : "",
+    (item as Error & { cause?: unknown }).cause ? "Cause: " + String((item as Error & { cause?: unknown }).cause) : "",
     stack ? "Trace: " + stack : ""
   ].filter(Boolean).join(" — ").slice(0, 900);
 }
@@ -132,6 +132,8 @@ export async function generateZonosSpeech(
     onProgress("ZONOS finished. Playing your generated voice…");
     return audio.type ? audio : new Blob([audio], { type: "audio/wav" });
   } catch (error) {
-    throw new Error(explainZonosError(error, stage), { cause: error });
+    const diagnostic = new Error(explainZonosError(error, stage));
+    (diagnostic as Error & { cause?: unknown }).cause = error;
+    throw diagnostic;
   }
 }
