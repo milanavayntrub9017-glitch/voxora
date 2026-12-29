@@ -145,10 +145,20 @@ async function handleChatAnalysis(request: Request, env: Env): Promise<Response>
       const vision = await env.AI.run("@cf/moondream/moondream3.1-9B-A2B", {
         task: "query",
         image: shot.image,
-        question: "Read this chat screenshot carefully. Transcribe the visible messages in chronological order, identify which speaker sent each message when possible, preserve the exact wording and emojis where readable, and note timestamps if visible. Do not guess text that is unclear. Return only the transcription and brief notes about unclear areas."
+        question: "This is a screenshot of a private text-message conversation. Perform OCR, not a general image description. Carefully read every visible message bubble from top to bottom. Copy the exact words, punctuation, emojis and line breaks. Label each message by the visible sender name or left/right position when the name is unknown. Include timestamps and dates if visible. If a word is uncertain, write [unclear] only for that word; do not replace the whole conversation with a statement that it is unreadable. Ignore app controls and focus on message text. Return a plain-text transcript only.",
+        reasoning: false,
+        temperature: 0.1,
+        max_tokens: 4096
       });
-      const transcript = extractText(vision);
-      extracted.push("SCREENSHOT " + (i + 1) + " (" + shot.name + ")\n" + (transcript || "The image model could not read this screenshot."));
+      const transcript = typeof vision?.answer === "string" ? vision.answer.trim() : extractText(vision);
+      const usefulTranscript = transcript && !/cannot (?:read|transcribe)|unable to (?:read|transcribe)|not (?:clear|readable)|unreadable/i.test(transcript)
+        ? transcript
+        : "";
+      extracted.push("SCREENSHOT " + (i + 1) + " (" + shot.name + ")\n" + (usefulTranscript || "NO RELIABLE TRANSCRIPTION: The image model could not confidently read the message text. Do not infer or invent the conversation."));
+    }
+
+    if (extracted.every((item) => item.includes("NO RELIABLE TRANSCRIPTION"))) {
+      return json({ error: "VOXORA could not read the message text clearly. Please upload a sharper screenshot or crop the chat bubbles so the text is larger. No conversation details were guessed." }, 422);
     }
 
     const synthesis = await env.AI.run("@cf/zai-org/glm-4.7-flash", {
