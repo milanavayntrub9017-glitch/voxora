@@ -228,7 +228,10 @@ async function handleAudioTranscription(request: Request, env: Env): Promise<Res
   }
   if (body.audio.length > 5_000_000) return json({ error: "This audio segment is too large. Try shorter recording intervals." }, 413);
   try {
-    const result = await env.AI.run("@cf/openai/whisper", { audio: body.audio });
+    const binary = atob(body.audio);
+    const audioBytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) audioBytes[index] = binary.charCodeAt(index);
+    const result = await env.AI.run("@cf/openai/whisper", { audio: Array.from(audioBytes) });
     const text = extractText(result?.text) || extractText(result);
     return json({ text });
   } catch (error) {
