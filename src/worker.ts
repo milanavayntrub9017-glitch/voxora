@@ -11,7 +11,12 @@ type AiBinding = {
       max_tokens?: number;
       temperature?: number;
     }
-  ) => Promise<{ response?: string }>;
+  ) => Promise<{
+    response?: string;
+    choices?: Array<{
+      message?: { content?: string | Array<{ type?: string; text?: string }> };
+    }>;
+  }>;
 };
 
 type Env = {
@@ -84,9 +89,14 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
       temperature: 0.7
     });
 
-    const reply = result?.response?.trim();
+    const messageContent = result?.choices?.[0]?.message?.content;
+    const choiceText = Array.isArray(messageContent)
+      ? messageContent.map((part) => part.text ?? "").join("")
+      : messageContent;
+    const reply = (result?.response ?? choiceText ?? "").trim();
     if (!reply) {
-      return json({ error: "The AI model returned an empty response. Please try again." }, 502);
+      console.error("VOXORA model returned an unexpected response shape:", JSON.stringify(result).slice(0, 1200));
+      return json({ error: "The AI model returned no readable text. Please try again." }, 502);
     }
     return json({ reply });
   } catch (error) {
