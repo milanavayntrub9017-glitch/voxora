@@ -84,7 +84,8 @@ export default function CallWorkspace() {
       localStorage.setItem("voxora-active-call-context", JSON.stringify({
         callerProfileId: id, callerName: profile.callerName, aboutCaller: profile.aboutCaller,
         dynamics: profile.dynamics === "Custom" ? profile.customDynamics : profile.dynamics,
-        language: profile.language, opening: profile.opening, updatedAt: Date.now()
+        language: profile.language, opening: profile.opening,
+        personalityStyle: setup.personalityStyle || "Natural and authentic", speakingStyle: setup.speakingStyle || "", updatedAt: Date.now()
       }));
       window.dispatchEvent(new Event("voxora-call-context-updated"));
     } catch { /* active context is optional */ }
@@ -245,6 +246,8 @@ export default function CallWorkspace() {
         topic: item.topic,
         language: item.language,
         opening: item.opening,
+        personalityStyle: item.personalityStyle || "Natural and authentic",
+        speakingStyle: item.speakingStyle || "",
         briefing: item.briefing || "",
         updatedAt: Date.now()
       }));
