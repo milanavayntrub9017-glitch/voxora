@@ -4,7 +4,7 @@ import "./ai-phone-call.css";
 import { generateZonosSpeech } from "./zonos";
 import { deleteVoiceProfile, listVoiceProfiles, loadVoiceProfile, saveVoiceProfile, type SavedVoiceProfile } from "./voiceProfiles";
 
-type Message = { role: "user" | "assistant"; content: string };
+type Message = { role: "user" | "assistant"; content: string; translatedContent?: string };
 type CallContext = {
   callerName?: string; yourName?: string; aboutYou?: string; aboutCaller?: string;
   dynamics?: string; topic?: string; language?: string; opening?: string;
@@ -87,6 +87,9 @@ export default function AIPhoneCall() {
   const [zonosOpen, setZonosOpen] = useState(false);
   const [zonosDiagnostic, setZonosDiagnostic] = useState("");
   const [autoListen, setAutoListen] = useState(true);
+  const [translationEnabled, setTranslationEnabled] = useState(false);
+  const [translationLanguage, setTranslationLanguage] = useState("English");
+  const [translating, setTranslating] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
@@ -160,6 +163,31 @@ export default function AIPhoneCall() {
     setListening(false);
   }
 
+  async function handleSpokenInput(spoken: string) {
+    const clean = spoken.trim();
+    if (!clean || !activeRef.current) return;
+    let translatedContent: string | undefined;
+    if (translationEnabled) {
+      setTranslating(true);
+      setNotice("VOXORA is translating the captured speech…");
+      try {
+        const response = await fetch("/api/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: clean, targetLanguage: translationLanguage })
+        });
+        const data = await response.json() as { translatedText?: string; error?: string };
+        if (!response.ok || !data.translatedText) throw new Error(data.error || "Translation is unavailable.");
+        translatedContent = data.translatedText;
+      } catch (error) {
+        setNotice((error instanceof Error ? error.message : "Translation failed.") + " Continuing with the original speech.");
+      } finally {
+        setTranslating(false);
+      }
+    }
+    await sendMessage(clean, translatedContent);
+  }
+
   async function transcribeRecording(blob: Blob) {
     if (!blob.size || !activeRef.current) return;
     if (blob.size > 4 * 1024 * 1024) {
@@ -178,7 +206,7 @@ export default function AIPhoneCall() {
       if (!response.ok) throw new Error(data.error || "Voice transcription is unavailable.");
       const spoken = (data.text || "").trim();
       if (spoken && activeRef.current) {
-        await sendMessage(spoken);
+        await handleSpokenInput(spoken);
       } else if (activeRef.current && autoListenRef.current) {
         setNotice("I didn't catch that. Listening again…");
         window.setTimeout(() => startListening(), 700);
@@ -208,7 +236,7 @@ export default function AIPhoneCall() {
         recognition.onresult = (event) => {
           const spoken = event.results[0]?.[0]?.transcript?.trim() || "";
           setListening(false);
-          if (spoken) void sendMessage(spoken);
+          if (spoken) void handleSpokenInput(spoken);
         };
         recognition.onerror = () => {
           setListening(false);
@@ -360,11 +388,11 @@ export default function AIPhoneCall() {
     }
   }
 
-  async function sendMessage(raw = message) {
+  async function sendMessage(raw = message, translatedContent?: string) {
     const clean = raw.trim().slice(0, 2000);
     if (!clean || !activeRef.current || (!profile && !zonosReference) || !consent || busyRef.current) return;
     stopMicrophone();
-    const next = [...messagesRef.current, { role: "user" as const, content: clean }].slice(-12);
+    const next = [...messagesRef.current, { role: "user" as const, content: clean, ...(translatedContent ? { translatedContent } : {}) }].slice(-12);
     messagesRef.current = next;
     setMessages(next);
     setMessage("");
@@ -501,6 +529,9 @@ export default function AIPhoneCall() {
           callerProfileId: context?.callerProfileId || "",
           date: new Date().toISOString(),
           durationSeconds: elapsed,
+          translationEnabled,
+          translationLanguage: translationEnabled ? translationLanguage : "",
+          transcript: finalMessages.map((item) => (item.role === "user" ? "YOU: " : "VOXORA: ") + item.content + (item.translatedContent ? "\nTRANSLATION (" + translationLanguage + "): " + item.translatedContent : "")).join("\n\n"),
           messages: finalMessages
         });
         localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 10)));
@@ -575,10 +606,12 @@ export default function AIPhoneCall() {
           </label>
           <p><ShieldCheck size={15} /> ZONOS processes the selected audio sample locally in this browser after downloading its model files. If you add the optional F5-TTS ZIP, it is sent to the connected F5-TTS Space only when that fallback is needed.</p>
         </div>
+        <div className="ai-call-transcript-heading"><strong>CALL TRANSCRIPT</strong><span>{messages.length} messages · saved on this device when the session ends</span></div>
         <div className="ai-call-transcript" aria-live="polite">
           {messages.length ? messages.map((item, index) => (
             <div className={item.role === "user" ? "ai-call-message user" : "ai-call-message"} key={index}>
               <strong>{item.role === "user" ? "YOU" : "VOXORA"}</strong><p>{item.content}</p>
+              {item.translatedContent && <div className="ai-call-translation-result"><span>TRANSLATED · {translationLanguage.toUpperCase()}</span><p>{item.translatedContent}</p></div>}
             </div>
           )) : <div className="ai-call-empty">Your conversation will appear here after you begin.</div>}
         </div>
@@ -611,6 +644,15 @@ export default function AIPhoneCall() {
               <small>The studio runs on Zyphra's website inside this panel. Paste your copied reply and generate speech there. VOXORA cannot yet retrieve the generated WAV automatically from this embedded page. If the panel is blocked by the browser, <a href="https://zyphra.com/zonos3-mini/localplayground/lite?api=web" target="_blank" rel="noreferrer">open ZONOS in a new tab</a>.</small>
             </div>}
           </div>
+        </div>}
+        {active && <div className="ai-call-translation-tools">
+          <label className="ai-call-translation-toggle"><input type="checkbox" checked={translationEnabled} onChange={(event) => setTranslationEnabled(event.target.checked)} disabled={busy || translating} /> Translate captured speech</label>
+          <label className="ai-call-translation-language">Translate into
+            <select value={translationLanguage} onChange={(event) => setTranslationLanguage(event.target.value)} disabled={!translationEnabled || busy || translating}>
+              <option>English</option><option>Nigerian Pidgin</option><option>Igbo</option><option>Yoruba</option><option>Hausa</option><option>French</option><option>Spanish</option><option>Portuguese</option><option>Arabic</option><option>German</option><option>Chinese</option>
+            </select>
+          </label>
+          {translating && <small>Translating this speech segment…</small>}
         </div>}
         {active && <div className="ai-call-options">
           <label><input type="checkbox" checked={autoListen} onChange={(event) => setAutoListen(event.target.checked)} /> Automatically listen after VOXORA speaks</label>
