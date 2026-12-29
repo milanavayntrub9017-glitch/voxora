@@ -444,9 +444,10 @@ export default function AIPhoneCall() {
           <Volume2 size={17} /><span>VOXORA cloned voice response</span>
           <audio ref={audioRef} controls src={audioUrl} onEnded={handleAudioEnded}>Audio playback is not supported by this browser.</audio>
         </div>}
-        {deviceVoiceActive && <div className="ai-call-audio ai-call-device-voice">
+        {deviceVoiceText && <div className="ai-call-audio ai-call-device-voice">
           <Headphones size={17} /><span>Device voice fallback · not the cloned voice</span>
-          <button type="button" onClick={() => { window.speechSynthesis.cancel(); setSpeaking(false); setDeviceVoiceActive(false); }}>Stop voice</button>
+          <button type="button" onClick={() => playDeviceVoice(deviceVoiceText)} disabled={speaking}>Play device voice</button>
+          {speaking && <button type="button" onClick={() => { window.speechSynthesis.cancel(); setSpeaking(false); setDeviceVoiceActive(false); }}>Stop voice</button>}
         </div>}
         {active && <div className="ai-call-options">
           <label><input type="checkbox" checked={autoListen} onChange={(event) => setAutoListen(event.target.checked)} /> Automatically listen after VOXORA speaks</label>
