@@ -59,6 +59,7 @@ export default function AIPhoneCall() {
   const [busy, setBusy] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [deviceVoiceActive, setDeviceVoiceActive] = useState(false);
+  const [deviceVoiceText, setDeviceVoiceText] = useState("");
   const [autoListen, setAutoListen] = useState(true);
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState("");
@@ -229,6 +230,41 @@ export default function AIPhoneCall() {
     }
   }
 
+  function playDeviceVoice(text: string) {
+    if (!("speechSynthesis" in window) || !text.trim()) {
+      setNotice("Your reply is still visible above, but this browser does not provide a built-in voice. You can continue by typing.");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    const voices = window.speechSynthesis.getVoices();
+    const language = context?.language || "en";
+    const matchingVoice = voices.find((voice) => voice.lang.toLowerCase() === language.toLowerCase()) ||
+      voices.find((voice) => voice.lang.toLowerCase().startsWith(language.split("-")[0].toLowerCase())) ||
+      voices.find((voice) => voice.lang.toLowerCase().startsWith("en"));
+    if (matchingVoice) utterance.voice = matchingVoice;
+    utterance.lang = matchingVoice?.lang || language;
+    utterance.rate = 1;
+    utterance.onstart = () => {
+      setSpeaking(true);
+      setDeviceVoiceActive(true);
+      setNotice("VOXORA is speaking with your iPhone's built-in voice. This is not the cloned voice.");
+    };
+    utterance.onend = () => {
+      setSpeaking(false);
+      setDeviceVoiceActive(false);
+      handleAudioEnded();
+    };
+    utterance.onerror = () => {
+      setSpeaking(false);
+      setDeviceVoiceActive(true);
+      setNotice("Safari could not start the built-in voice. Tap Play device voice again, or continue by typing.");
+    };
+    setDeviceVoiceActive(true);
+    setNotice("Tap Play device voice to hear VOXORA's reply.");
+    window.speechSynthesis.speak(utterance);
+  }
+
   async function sendMessage(raw = message) {
     const clean = raw.trim().slice(0, 2000);
     if (!clean || !activeRef.current || !profile || !consent || busyRef.current) return;
@@ -271,24 +307,10 @@ export default function AIPhoneCall() {
         const detail = errorData.error || "Voice generation is temporarily unavailable.";
         const quotaLimited = /zerogpu|free.{0,30}quota|quota.{0,30}(exceed|limit)|exceeded.{0,30}quota/i.test(detail);
         if (quotaLimited && "speechSynthesis" in window) {
-          const utterance = new SpeechSynthesisUtterance(data.reply);
-          utterance.lang = context?.language || "en-NG";
-          utterance.rate = 1;
-          utterance.onstart = () => setSpeaking(true);
-          utterance.onend = () => {
-            setSpeaking(false);
-            setDeviceVoiceActive(false);
-            handleAudioEnded();
-          };
-          utterance.onerror = () => {
-            setSpeaking(false);
-            setDeviceVoiceActive(false);
-            setNotice("Your reply is saved above. Your device could not play its fallback voice, but you can still read it.");
-          };
+          setDeviceVoiceText(data.reply);
           setDeviceVoiceActive(true);
-          setNotice("F5-TTS free GPU quota is temporarily exhausted. VOXORA is using your device's built-in voice instead; this is not the cloned voice.");
-          window.speechSynthesis.cancel();
-          window.speechSynthesis.speak(utterance);
+          setNotice("F5-TTS free GPU quota is temporarily exhausted. Tap Play device voice to hear this reply; it will not be the cloned voice.");
+          playDeviceVoice(data.reply);
         } else {
           setNotice(detail + " Your text reply is saved above. You can read it or continue by typing.");
         }
