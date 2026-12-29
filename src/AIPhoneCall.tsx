@@ -63,6 +63,7 @@ export default function AIPhoneCall() {
   const [deviceVoiceActive, setDeviceVoiceActive] = useState(false);
   const [deviceVoiceText, setDeviceVoiceText] = useState("");
   const [zonosOpen, setZonosOpen] = useState(false);
+  const [zonosDiagnostic, setZonosDiagnostic] = useState("");
   const [autoListen, setAutoListen] = useState(true);
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState("");
@@ -316,11 +317,13 @@ export default function AIPhoneCall() {
 
       let generatedAudio: Blob | null = null;
       let zonosFailure = "";
+      setZonosDiagnostic("");
       if (zonosReference) {
         try {
           generatedAudio = await generateZonosSpeech(data.reply, zonosReference, setNotice);
         } catch (error) {
           zonosFailure = error instanceof Error ? error.message : "ZONOS could not generate speech.";
+          setZonosDiagnostic(zonosFailure);
           if (profile) setNotice(zonosFailure + " Trying the F5-TTS fallback…");
         }
       }
@@ -493,7 +496,8 @@ export default function AIPhoneCall() {
           {speaking && <button type="button" onClick={() => { window.speechSynthesis.cancel(); setSpeaking(false); setDeviceVoiceActive(false); }}>Stop voice</button>}
           <div className="ai-call-zonos-note">
             <strong>Try ZONOS voice cloning</strong>
-            <small>Automatic local ZONOS generation could not start in this browser. This optional studio is a manual backup: paste the reply and generate audio there.</small>
+            <small>Automatic local ZONOS generation failed. The exact error is shown below so we can diagnose it.</small>
+            {zonosDiagnostic && <div className="ai-call-zonos-diagnostic"><strong>ZONOS error</strong><small>{zonosDiagnostic}</small></div>}
             <button type="button" onClick={() => void copyReplyForZonos()}><Copy size={14} /> Copy reply for ZONOS</button>
             <button type="button" onClick={openZonosStudio}><ExternalLink size={14} /> {zonosOpen ? "ZONOS studio is open below" : "Open ZONOS inside VOXORA"}</button>
             {zonosOpen && <div className="ai-call-zonos-embed">
