@@ -100,3 +100,58 @@
 .conversation-empty{margin:8px 0;color:#8e859e;font-size:10px;line-height:1.5}
 .conversation-limit{display:block;margin-top:9px;color:#776e87;font-size:9px}
 @media(max-width:600px){.conversation-library{padding:12px}.conversation-list{max-height:160px}}
+
+
+/* VOXORA call preparation workspace */
+.call-workspace{padding-top:105px;padding-bottom:110px}
+.call-workspace-heading{text-align:center;max-width:650px;margin:0 auto 48px}
+.call-workspace-heading h2{font-family:Manrope,sans-serif;font-size:clamp(42px,5vw,60px);line-height:1.08;letter-spacing:-2.8px;margin:18px 0}
+.call-workspace-heading h2 span{background:linear-gradient(100deg,#b69aff 5%,#e38aff 75%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.call-workspace-heading p{color:#9e98ae;font-size:14px;line-height:1.8}
+.call-workspace-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(260px,.8fr);gap:18px;align-items:start}
+.call-setup-card,.call-next-card,.call-saved-card{border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,rgba(27,23,43,.88),rgba(15,13,25,.94));padding:24px}
+.call-card-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:22px}
+.call-step{font-size:9px;letter-spacing:1.6px;color:#b99aff;font-weight:700}
+.call-card-heading h3,.call-next-card h3{font-family:Manrope,sans-serif;font-size:18px;margin:8px 0 0}
+.call-quiet-button{background:transparent;border:1px solid rgba(193,166,255,.22);color:#c9b9e9;border-radius:8px;padding:9px 12px;font-size:11px}
+.call-field{display:grid;gap:8px;color:#c9c2d8;font-size:11px;font-weight:600;margin:0 0 17px}
+.call-field input,.call-field textarea,.call-field select{width:100%;border:1px solid rgba(255,255,255,.1);border-radius:9px;background:#0b0a14;color:#f5f2ff;padding:12px 13px;outline:none;font:inherit;font-weight:400;font-size:12px;resize:vertical}
+.call-field input:focus,.call-field textarea:focus,.call-field select:focus{border-color:rgba(183,147,255,.65)}
+.call-field input::placeholder,.call-field textarea::placeholder{color:#716b80}
+.call-two-columns{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+.call-upload-area{padding:17px;border:1px dashed rgba(185,154,255,.28);border-radius:12px;background:rgba(155,117,255,.045);margin:4px 0 17px}
+.call-upload-title{display:flex;align-items:center;gap:11px;color:#c8b5ff}
+.call-upload-title strong,.call-upload-title small{display:block}
+.call-upload-title strong{font-size:12px;color:#e7e0f4}
+.call-upload-title small{font-size:10px;color:#8e879f;margin-top:4px}
+.call-upload-button{display:inline-flex;margin-top:14px;border:1px solid rgba(193,166,255,.25);border-radius:8px;padding:9px 12px;color:#d6c9f0;font-size:11px;cursor:pointer}
+.call-upload-button input{display:none}
+.call-image-previews{display:flex;flex-wrap:wrap;gap:10px;margin-top:15px}
+.call-image-preview{width:calc(25% - 8px);min-width:80px;position:relative}
+.call-image-preview img{width:100%;height:100px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.call-image-preview>button{position:absolute;top:5px;right:5px;border:0;border-radius:50%;width:23px;height:23px;display:grid;place-items:center;background:#161321;color:white}
+.call-image-preview small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#938ba4;font-size:9px;margin-top:4px}
+.call-local-note{display:block;color:#827b91;font-size:10px;line-height:1.6;margin:12px 0 0}
+.call-save-button{width:100%;display:flex;justify-content:center;align-items:center;gap:9px;border:0;border-radius:9px;padding:13px;background:linear-gradient(110deg,#c1a6ff,#e1a2ff);color:#100b1b;font-size:12px;font-weight:700}
+.call-notice{font-size:11px;color:#d5c4ff;line-height:1.6}
+.call-privacy-note{display:flex;align-items:flex-start;gap:8px;color:#8d869d;font-size:10px;line-height:1.6;margin:14px 0 0}
+.call-privacy-note svg{flex:none;color:#b69aff}
+.call-sidebar{display:grid;gap:14px}
+.call-next-card h3{margin:10px 0}
+.call-next-card p{color:#9e98ae;font-size:11px;line-height:1.75}
+.call-next-icon{width:43px;height:43px;display:grid;place-items:center;border:1px solid rgba(185,154,255,.2);border-radius:12px;color:#c4a6ff;background:rgba(152,111,255,.1);margin-top:17px}
+.call-status-pill{display:inline-flex;border:1px solid rgba(185,154,255,.25);border-radius:99px;padding:6px 10px;color:#c9b9e9;font-size:9px;margin-top:8px}
+.call-saved-card .call-card-heading{margin-bottom:15px}
+.call-saved-card .call-card-heading>svg{color:#b69aff}
+.call-empty{font-size:11px;color:#8d869d;line-height:1.7}
+.call-saved-item{display:flex;align-items:center;gap:8px;padding:11px 0;border-top:1px solid var(--line)}
+.call-saved-item>button:first-child{flex:1;min-width:0;text-align:left;border:0;background:none;color:#eee8fa;padding:0}
+.call-saved-item strong,.call-saved-item small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.call-saved-item strong{font-size:11px;font-weight:600}
+.call-saved-item small{font-size:9px;color:#8d869d;margin-top:5px}
+.call-delete-button{border:0;background:transparent;color:#8f879d;padding:7px}
+.call-safety-card{display:flex;gap:10px;align-items:flex-start}
+.call-safety-card>svg{flex:none;color:#b69aff;margin-top:2px}
+.call-safety-card p{margin:0}
+@media(max-width:800px){.call-workspace-grid{grid-template-columns:1fr}.call-sidebar{grid-template-columns:1fr 1fr}.call-safety-card{grid-column:1/-1}}
+@media(max-width:560px){.call-workspace{padding-top:72px;padding-bottom:75px}.call-setup-card,.call-next-card,.call-saved-card{padding:17px}.call-two-columns{grid-template-columns:1fr;gap:0}.call-sidebar{grid-template-columns:1fr}.call-safety-card{grid-column:auto}.call-workspace-heading h2{font-size:43px}.call-image-preview{width:calc(33.333% - 7px)}}
