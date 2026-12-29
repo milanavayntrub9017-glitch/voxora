@@ -179,3 +179,44 @@
 .active-call-context small{font-size:10px;line-height:1.5;color:#a69db8;overflow-wrap:anywhere}
 .active-call-context button{flex:none;border:1px solid rgba(255,255,255,.13);border-radius:8px;padding:8px 10px;background:rgba(255,255,255,.04);color:#d7ccef;font:inherit;font-size:10px;cursor:pointer}
 @media(max-width:480px){.active-call-context{align-items:flex-start}.active-call-context button{padding:7px 8px}}
+
+
+/* Phase 3: consent-based live audio coach */
+.live-coach{padding-top:78px;padding-bottom:78px}
+.live-coach-heading{max-width:720px;margin-bottom:28px}
+.live-coach-heading h2{font-size:clamp(38px,6vw,62px);line-height:1.02;letter-spacing:-.055em;margin:13px 0}
+.live-coach-heading h2 span{color:#b99aff}
+.live-coach-heading p{max-width:610px;color:#a9a2b8;font-size:14px;line-height:1.8}
+.live-coach-card{max-width:940px;margin:auto;padding:25px;border:1px solid rgba(180,150,255,.2);border-radius:23px;background:linear-gradient(145deg,rgba(28,23,47,.96),rgba(12,11,21,.98));box-shadow:0 25px 80px rgba(0,0,0,.2)}
+.live-coach-top{display:flex;align-items:center;justify-content:space-between;color:#eee8fa;font-size:11px;font-weight:700;letter-spacing:.1em}
+.live-coach-top>div{display:flex;align-items:center;gap:9px}
+.live-coach-top small{font-size:9px;color:#a99abf;letter-spacing:.12em}
+.live-coach-orb{width:78px;height:78px;margin:25px auto 12px;border-radius:50%;display:grid;place-items:center;color:#c4a7ff;background:radial-gradient(circle,rgba(160,120,255,.23),rgba(105,73,180,.08));border:1px solid rgba(186,154,255,.26)}
+.live-coach-orb.is-active{animation:coach-pulse 1.8s ease-in-out infinite;box-shadow:0 0 0 9px rgba(161,125,255,.06),0 0 42px rgba(161,125,255,.17)}
+@keyframes coach-pulse{50%{transform:scale(1.07);box-shadow:0 0 0 15px rgba(161,125,255,.025),0 0 48px rgba(161,125,255,.22)}}
+.live-coach-status{text-align:center;color:#bcb2d0;font-size:12px;margin:0 0 19px}
+.live-coach-context{display:flex;flex-direction:column;gap:5px;padding:12px 14px;border:1px solid rgba(170,142,255,.2);border-radius:12px;background:rgba(145,110,255,.08);margin-bottom:16px}
+.live-coach-context strong{font-size:11px;color:#d8c8ff}
+.live-coach-context span{font-size:10px;color:#aaa0bb;overflow-wrap:anywhere}
+.live-coach-consent{display:flex;align-items:flex-start;gap:10px;padding:13px 14px;border-radius:12px;background:rgba(255,255,255,.035);color:#bdb5cc;font-size:11px;line-height:1.6;cursor:pointer}
+.live-coach-consent input{margin:2px 0 0;accent-color:#9b79ff;flex:none}
+.live-coach-actions{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0 20px}
+.live-coach-actions .button{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.live-stop-button{background:#43232e!important;border-color:rgba(255,110,140,.3)!important}
+.live-coach-secondary{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid rgba(180,150,255,.27);border-radius:12px;padding:12px 17px;background:rgba(155,120,255,.1);color:#e6dcff;font:inherit;font-size:12px;cursor:pointer}
+.live-coach-secondary:disabled,.live-coach-actions .button:disabled{opacity:.42;cursor:not-allowed}
+.live-coach-columns{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+.live-coach-panel{min-width:0;padding:16px;border:1px solid rgba(255,255,255,.09);border-radius:15px;background:rgba(7,7,14,.5)}
+.live-coach-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;color:#e9e2f7}
+.live-coach-panel-heading strong{font-size:12px}
+.live-coach-panel-heading span{font-size:9px;color:#938aa6}
+.live-coach-panel-heading svg{color:#b99aff}
+.live-coach-transcript{min-height:125px;max-height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#bdb5cc;font-size:12px;line-height:1.75}
+.live-coach-suggestion{border-color:rgba(177,143,255,.2);background:rgba(111,76,190,.08)}
+.live-coach-suggestion .live-coach-transcript{color:#eee6ff}
+.live-coach-footer{display:flex;align-items:flex-start;gap:14px;margin-top:15px}
+.live-coach-clear{display:inline-flex;align-items:center;gap:6px;flex:none;border:0;background:none;color:#a69cb8;font:inherit;font-size:10px;cursor:pointer;padding:4px 0}
+.live-coach-footer p{margin:0;color:#91889f;font-size:10px;line-height:1.6}
+.live-coach-disclaimer{display:flex;align-items:flex-start;gap:7px;margin:16px 0 0;padding-top:14px;border-top:1px solid rgba(255,255,255,.08);color:#9b91aa;font-size:10px;line-height:1.65}
+.live-coach-disclaimer svg{flex:none;margin-top:1px;color:#b99aff}
+@media(max-width:620px){.live-coach{padding-top:58px;padding-bottom:60px}.live-coach-card{padding:17px;border-radius:18px}.live-coach-columns{grid-template-columns:1fr}.live-coach-actions{display:grid;grid-template-columns:1fr}.live-coach-footer{flex-direction:column;gap:7px}.live-coach-heading h2{font-size:43px}}
