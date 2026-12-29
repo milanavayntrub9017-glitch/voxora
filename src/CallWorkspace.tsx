@@ -113,7 +113,24 @@ export default function CallWorkspace() {
       const data = await response.json() as { analysis?: string; error?: string; screenshotsRead?: number };
       if (!response.ok || !data.analysis) throw new Error(data.error || "VOXORA could not analyse these screenshots.");
       setAnalysis(data.analysis);
-      setNotice("Analysis complete. Review the briefing before using it in your conversation.");
+      try {
+        localStorage.setItem("voxora-active-call-context", JSON.stringify({
+          callerName: setup.callerName,
+          yourName: setup.yourName,
+          aboutYou: setup.aboutYou,
+          aboutCaller: setup.aboutCaller,
+          dynamics: setup.dynamics === "Custom" ? setup.customDynamics : setup.dynamics,
+          topic: setup.topic,
+          language: setup.language,
+          opening: setup.opening,
+          briefing: data.analysis,
+          updatedAt: Date.now()
+        }));
+        window.dispatchEvent(new Event("voxora-call-context-updated"));
+        setNotice("Analysis complete. This caller's briefing is now connected to VOXORA voice chat.");
+      } catch {
+        setNotice("Analysis complete, but the caller briefing could not be saved for voice chat. Copy the briefing before leaving this page.");
+      }
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Unable to analyse screenshots right now.");
     } finally {
