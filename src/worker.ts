@@ -344,11 +344,11 @@ async function callF5Space(apiName: string, data: unknown[], env: Env, sessionHa
       let boundary = buffer.search(/\r?\n\r?\n/);
       while (boundary !== -1) {
         const block = buffer.slice(0, boundary);
-        const separator = buffer.slice(boundary).match(/^\r?\n\r?\n/)?.[0] || "\\n\\n";
+        const separator = buffer.slice(boundary).match(/^\r?\n\r?\n/)?.[0] || "\n\n";
         buffer = buffer.slice(boundary + separator.length);
-        const eventName = block.match(/^event:\\s*(.+)$/m)?.[1]?.trim();
+        const eventName = block.match(/^event:\s*(.+)$/m)?.[1]?.trim();
         const dataText = block.split(/\r?\n/).filter((line) => line.startsWith("data:"))
-          .map((line) => line.slice(5).trim()).join("\\n");
+          .map((line) => line.slice(5).trim()).join("\n");
         if (eventName === "error") {
           await reader.cancel();
           throw new Error("F5-TTS processing error" + (dataText ? ": " + dataText.slice(0, 220) : ". The Space did not provide error details."));
