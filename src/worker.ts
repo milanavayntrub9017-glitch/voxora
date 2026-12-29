@@ -297,11 +297,11 @@ async function uploadToF5Space(file: File, env: Env): Promise<Record<string, unk
   return { path: paths[0], meta: { _type: "gradio.FileData" } };
 }
 
-async function callF5Space(apiName: string, data: unknown[], env: Env): Promise<unknown> {
+async function callF5Space(apiName: string, inputs: Record<string, unknown>, env: Env): Promise<unknown> {
   const response = await fetch(F5_SPACE_URL + "/gradio_api/call/" + apiName, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...f5AuthHeaders(env) },
-    body: JSON.stringify({ data })
+    body: JSON.stringify(inputs)
   });
   if (!response.ok) {
     const detail = (await response.text()).replace(/\s+/g, " ").slice(0, 220);
@@ -371,7 +371,12 @@ async function handleVoiceProfile(request: Request, env: Env): Promise<Response>
 
     if (!env.HF_TOKEN) return json({ error: "VOXORA needs its Hugging Face READ token configured in Cloudflare before it can access this private voice Space." }, 503);
     const fileData = await uploadToF5Space(video, env);
-    const result = await callF5Space("create_voice_profile", [fileData, transcript.trim(), true], env);
+    const result = await callF5Space("create_voice_profile", {
+      video_path: fileData,
+      transcript: transcript.trim(),
+      consent: true,
+      state: null
+    }, env);
     return await fetchF5Output(result, "voxora-voice-profile.zip", "application/zip", env);
   } catch (error) {
     const detail = error instanceof Error ? error.message : "Unknown processing error.";
@@ -395,7 +400,14 @@ async function handleGenerateSpeech(request: Request, env: Env): Promise<Respons
 
     if (!env.HF_TOKEN) return json({ error: "VOXORA needs its Hugging Face READ token configured in Cloudflare before it can access this private voice Space." }, 503);
     const fileData = await uploadToF5Space(profile, env);
-    const result = await callF5Space("generate_speech", [text.trim(), fileData, speedValue], env);
+    const result = await callF5Space("generate_speech", {
+      text: text.trim(),
+      profile_path: fileData,
+      speed: speedValue,
+      quality: "High",
+      pause_seconds: 0.5,
+      state: null
+    }, env);
     return await fetchF5Output(result, "voxora-generated-speech.wav", "audio/wav", env);
   } catch (error) {
     const detail = error instanceof Error ? error.message : "Unknown processing error.";
