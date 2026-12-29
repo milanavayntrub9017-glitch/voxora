@@ -493,7 +493,7 @@ export default function AIPhoneCall() {
           {speaking && <button type="button" onClick={() => { window.speechSynthesis.cancel(); setSpeaking(false); setDeviceVoiceActive(false); }}>Stop voice</button>}
           <div className="ai-call-zonos-note">
             <strong>Try ZONOS voice cloning</strong>
-            <small>Use your browser-based ZONOS studio as a temporary manual handoff. Copy this reply, open ZONOS, then paste the text and choose your permitted voice sample. This is not yet an automatic VOXORA connection.</small>
+            <small>Automatic local ZONOS generation could not start in this browser. This optional studio is a manual backup: paste the reply and generate audio there.</small>
             <button type="button" onClick={() => void copyReplyForZonos()}><Copy size={14} /> Copy reply for ZONOS</button>
             <button type="button" onClick={openZonosStudio}><ExternalLink size={14} /> {zonosOpen ? "ZONOS studio is open below" : "Open ZONOS inside VOXORA"}</button>
             {zonosOpen && <div className="ai-call-zonos-embed">
