@@ -13,6 +13,7 @@ type CallSetup = {
   customDynamics: string;
   topic: string;
   briefing?: string;
+  callerProfileId?: string;
   language: string;
   opening: string;
   updatedAt: number;
@@ -193,13 +194,13 @@ export default function CallWorkspace() {
       setNotice("Add the caller's name and today's topic before saving.");
       return;
     }
-    const item = { ...setup, briefing: analysis, id: setup.id || `call-${Date.now()}`, updatedAt: Date.now() };
+    const item = { ...setup, briefing: analysis, callerProfileId: selectedCallerProfileId, id: setup.id || `call-${Date.now()}`, updatedAt: Date.now() };
     const next = [item, ...saved.filter((entry) => entry.id !== item.id)].slice(0, 20);
     setSaved(next);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       localStorage.setItem("voxora-active-call-context", JSON.stringify({
-        callerProfileId: selectedCallerProfileId,
+        callerProfileId: item.callerProfileId || "",
         callerName: item.callerName,
         yourName: item.yourName,
         aboutYou: item.aboutYou,
@@ -221,6 +222,7 @@ export default function CallWorkspace() {
 
   function openSetup(item: CallSetup) {
     setSetup(item);
+    setSelectedCallerProfileId(item.callerProfileId || "");
     setImages([]);
     setAnalysis(item.briefing || "");
     try {
