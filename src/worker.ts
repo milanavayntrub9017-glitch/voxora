@@ -464,9 +464,31 @@ async function handleGenerateSpeech(request: Request, env: Env): Promise<Respons
   }
 }
 
+const ZONOS_MODEL_ORIGIN = "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/main/web/";
+
+function handleZonosModels(request: Request): Response {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
+  }
+  const url = new URL(request.url);
+  const key = url.pathname.slice("/zonos-models/".length);
+  let decoded = "";
+  try { decoded = decodeURIComponent(key); } catch { return new Response("Not found", { status: 404 }); }
+  if (!key || decoded.split("/").includes("..")) return new Response("Not found", { status: 404 });
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: ZONOS_MODEL_ORIGIN + key,
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer"
+    }
+  });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/zonos-models/")) return handleZonosModels(request);
     if (url.pathname === "/api/chat") return handleChat(request, env);
     if (url.pathname === "/api/transcribe") return handleAudioTranscription(request, env);
     if (url.pathname === "/api/live-coach") return handleLiveCoach(request, env);
