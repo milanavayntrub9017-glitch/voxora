@@ -317,7 +317,9 @@ async function callF5Space(apiName: string, data: unknown[], env: Env, sessionHa
   const eventsUrl = new URL(
     F5_SPACE_URL + "/gradio_api/call/" + apiName + "/" + encodeURIComponent(result.event_id)
   );
-  eventsUrl.searchParams.set("session_hash", sessionHash);
+  // Gradio resolves the queue session from event_id. Its documented SSE
+  // endpoint does not take session_hash; passing it can select a stale queue
+  // after the GPU job has already completed, causing a 404.
   const eventsResponse = await fetch(eventsUrl.toString(), {
     headers: { Accept: "text/event-stream", ...f5AuthHeaders(env) },
     signal: AbortSignal.timeout(180000)
