@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
-  ArrowDown, ArrowRight, AudioLines, AudioWaveform, Check,
-  Headphones, LockKeyhole, Menu, Mic, ShieldCheck, Sparkles,
+  ArrowDown, ArrowRight, AudioLines, AudioWaveform, Check, Copy,
+  Headphones, LockKeyhole, Menu, Mic, RefreshCw, ShieldCheck, Sparkles,
   Volume2, X, Zap
 } from "lucide-react";
 
@@ -178,6 +178,47 @@ function VoicePlayground() {
     window.speechSynthesis.speak(utterance);
   }
 
+  async function copyReply() {
+    try {
+      await navigator.clipboard.writeText(reply);
+      setNotice("VOXORA's reply copied.");
+    } catch {
+      setNotice("Copy isn't available in this browser. You can select the reply text instead.");
+    }
+  }
+
+  async function regenerateResponse() {
+    if (loadingRef.current) return;
+    const lastUserIndex = history.map((item) => item.role).lastIndexOf("user");
+    if (lastUserIndex < 0) return;
+    const context = history.slice(0, lastUserIndex + 1);
+    loadingRef.current = true;
+    setLoading(true);
+    setReply("Thinking of another way to answer…");
+    setNotice("");
+    stopSpeaking();
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: context, personality })
+      });
+      const data = await response.json() as { reply?: string; error?: string };
+      if (!response.ok || !data.reply) throw new Error(data.error || "The AI service is not ready yet.");
+      setReply(data.reply);
+      setHistory([...context, { role: "assistant" as const, content: data.reply }].slice(-12));
+      if (autoSpeak || liveModeRef.current) speakText(data.reply);
+      setNotice("Here's another answer to your last message.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to reach VOXORA right now.";
+      setReply("I couldn't regenerate the response. Please try again.");
+      setNotice(message);
+    } finally {
+      loadingRef.current = false;
+      setLoading(false);
+    }
+  }
+
   async function sendMessage(message = input) {
     const clean = message.trim().slice(0, 2000);
     if (!clean || loadingRef.current) return;
@@ -304,6 +345,16 @@ function VoicePlayground() {
           </select>
         </label>
         <div className={speaking ? "demo-reply is-speaking" : "demo-reply"}><span>VOXORA</span><p>{reply}</p><button type="button" onClick={() => speaking ? stopSpeaking() : speakText(reply)} aria-label={speaking ? "Stop speaking" : "Speak reply"} disabled={loading}><Volume2 size={17} />{speaking && <X size={13} />}</button></div>
+        <div className="reply-actions">
+          <button type="button" onClick={copyReply} disabled={loading}><Copy size={14} /> Copy</button>
+          <button type="button" onClick={regenerateResponse} disabled={loading || !history.some((item) => item.role === "user")}><RefreshCw size={14} /> Regenerate</button>
+        </div>
+        <div className="conversation-starters" aria-label="Conversation starters">
+          <span>TRY ASKING</span>
+          <button type="button" onClick={() => void sendMessage("Give me one useful idea I can try today.")} disabled={loading || liveMode}>An idea for today</button>
+          <button type="button" onClick={() => void sendMessage("Teach me something interesting in a simple way.")} disabled={loading || liveMode}>Teach me something</button>
+          <button type="button" onClick={() => void sendMessage("Help me think through something on my mind.")} disabled={loading || liveMode}>Talk something through</button>
+        </div>
         {speaking && <button type="button" className="interrupt-button" onClick={interruptAndListen}><Mic size={16} /> Interrupt & speak</button>}
         <form className="demo-form" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}>
           <input value={input} onChange={(event) => setInput(event.target.value)} placeholder="Type a message…" aria-label="Type a message" maxLength={2000} disabled={loading || liveMode} />
