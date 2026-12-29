@@ -324,18 +324,46 @@ async function callF5Space(apiName: string, data: unknown[], env: Env, sessionHa
   if (!eventsResponse.ok) {
     throw new Error("The F5-TTS Space could not return the " + apiName + " result (HTTP " + eventsResponse.status + ").");
   }
-  const stream = await eventsResponse.text();
-  for (const block of stream.split(/\r?\n\r?\n/)) {
-    const eventName = block.match(/^event:\s*(.+)$/m)?.[1]?.trim();
-    const dataText = block.split(/\r?\n/).filter((line) => line.startsWith("data:"))
-      .map((line) => line.slice(5).trim()).join("\n");
-    if (eventName === "error") throw new Error("F5-TTS processing error" + (dataText ? ": " + dataText.slice(0, 220) : ". The Space did not provide error details."));
-    if (eventName === "complete" && dataText) {
-      try { return JSON.parse(dataText) as unknown; }
-      catch { throw new Error("The F5-TTS Space returned an unreadable result."); }
+  if (!eventsResponse.body) throw new Error("The F5-TTS Space returned an empty processing stream.");
+  // Read the Gradio event stream as it arrives. Do not wait for the server to
+  // close the connection after it has already sent the completed audio result.
+  const reader = eventsResponse.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const startedAt = Date.now();
+  try {
+    while (true) {
+      if (Date.now() - startedAt > 180000) {
+        await reader.cancel();
+        throw new Error("F5-TTS is taking longer than 3 minutes. The free Space may be waking up or overloaded; please retry.");
+      }
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      let boundary = buffer.search(/\r?\n\r?\n/);
+      while (boundary !== -1) {
+        const block = buffer.slice(0, boundary);
+        const separator = buffer.slice(boundary).match(/^\r?\n\r?\n/)?.[0] || "\\n\\n";
+        buffer = buffer.slice(boundary + separator.length);
+        const eventName = block.match(/^event:\\s*(.+)$/m)?.[1]?.trim();
+        const dataText = block.split(/\r?\n/).filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5).trim()).join("\\n");
+        if (eventName === "error") {
+          await reader.cancel();
+          throw new Error("F5-TTS processing error" + (dataText ? ": " + dataText.slice(0, 220) : ". The Space did not provide error details."));
+        }
+        if (eventName === "complete" && dataText) {
+          await reader.cancel();
+          try { return JSON.parse(dataText) as unknown; }
+          catch { throw new Error("The F5-TTS Space returned an unreadable result."); }
+        }
+        boundary = buffer.search(/\r?\n\r?\n/);
+      }
     }
+  } finally {
+    try { reader.releaseLock(); } catch { /* stream already released */ }
   }
-  throw new Error("The F5-TTS Space did not finish processing. Please try again.");
+  throw new Error("The F5-TTS Space closed its stream before returning completed audio. Please retry.");
 }
 
 async function fetchF5Output(result: unknown, filename: string, fallbackType: string, env: Env): Promise<Response> {
