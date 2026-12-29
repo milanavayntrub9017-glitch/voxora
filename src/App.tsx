@@ -67,6 +67,7 @@ function VoicePlayground() {
   });
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [voiceName, setVoiceName] = useState("");
+  const [personality, setPersonality] = useState("friendly");
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const liveModeRef = useRef(false);
   const loadingRef = useRef(false);
@@ -176,7 +177,7 @@ function VoicePlayground() {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: nextHistory })
+        body: JSON.stringify({ messages: nextHistory, personality })
       });
       const data = await response.json() as { reply?: string; error?: string };
       if (!response.ok || !data.reply) throw new Error(data.error || "The AI service is not ready yet.");
@@ -191,6 +192,16 @@ function VoicePlayground() {
     } finally {
       loadingRef.current = false;
       setLoading(false);
+    }
+  }
+
+  function interruptAndListen() {
+    stopSpeaking();
+    if (liveModeRef.current) {
+      setNotice("You can speak now. VOXORA is listening.");
+      window.setTimeout(() => startListening(), 120);
+    } else {
+      setNotice("Speech stopped. Tap the microphone to speak.");
     }
   }
 
@@ -238,13 +249,22 @@ function VoicePlayground() {
           <button type="button" className={autoSpeak ? "demo-tool is-active" : "demo-tool"} onClick={() => setAutoSpeak(!autoSpeak)} aria-pressed={autoSpeak}><Volume2 size={14} /> Auto-speak {autoSpeak ? "on" : "off"}</button>
           <button type="button" className="demo-tool" onClick={clearConversation} disabled={loading}>Clear chat</button>
         </div>
+        <label className="voice-picker">Conversation style
+          <select value={personality} onChange={(event) => setPersonality(event.target.value)}>
+            <option value="friendly">Friendly · warm and natural</option>
+            <option value="professional">Professional · clear and focused</option>
+            <option value="funny">Funny · playful and witty</option>
+            <option value="calm">Calm · gentle and reassuring</option>
+          </select>
+        </label>
         <label className="voice-picker">Assistant voice
           <select value={voiceName} onChange={(event) => setVoiceName(event.target.value)}>
             <option value="">Device default voice</option>
             {voices.map((voice) => <option key={voice.name + voice.lang} value={voice.name}>{voice.name} · {voice.lang}</option>)}
           </select>
         </label>
-        <div className="demo-reply"><span>VOXORA</span><p>{reply}</p><button type="button" onClick={() => speaking ? stopSpeaking() : speakText(reply)} aria-label={speaking ? "Stop speaking" : "Speak reply"} disabled={loading}><Volume2 size={17} />{speaking && <X size={13} />}</button></div>
+        <div className={speaking ? "demo-reply is-speaking" : "demo-reply"}><span>VOXORA</span><p>{reply}</p><button type="button" onClick={() => speaking ? stopSpeaking() : speakText(reply)} aria-label={speaking ? "Stop speaking" : "Speak reply"} disabled={loading}><Volume2 size={17} />{speaking && <X size={13} />}</button></div>
+        {speaking && <button type="button" className="interrupt-button" onClick={interruptAndListen}><Mic size={16} /> Interrupt & speak</button>}
         <form className="demo-form" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}>
           <input value={input} onChange={(event) => setInput(event.target.value)} placeholder="Type a message…" aria-label="Type a message" maxLength={2000} disabled={loading || liveMode} />
           <button type="button" className="demo-mic" onClick={startListening} disabled={listening || loading || liveMode} aria-label="Start voice input"><Mic size={19} /></button>
