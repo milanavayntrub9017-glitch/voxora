@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ImagePlus, Save, Trash2, Users, Phone, ShieldCheck, X } from "lucide-react";
+import { ImagePlus, Save, Trash2, Users, Phone, ShieldCheck, X, Sparkles, LoaderCircle } from "lucide-react";
 
 type CallSetup = {
   id: string;
@@ -16,22 +16,45 @@ type CallSetup = {
   updatedAt: number;
 };
 
+type Screenshot = { name: string; url: string; size: number; file: File };
 const STORAGE_KEY = "voxora-call-setups";
 
 const emptySetup = (): CallSetup => ({
-  id: "",
-  title: "",
-  yourName: "",
-  aboutYou: "",
-  callerName: "",
-  aboutCaller: "",
-  dynamics: "Friendship",
-  customDynamics: "",
-  topic: "",
-  language: "English",
-  opening: "Natural and friendly",
-  updatedAt: Date.now()
+  id: "", title: "", yourName: "", aboutYou: "", callerName: "", aboutCaller: "",
+  dynamics: "Friendship", customDynamics: "", topic: "", language: "English",
+  opening: "Natural and friendly", updatedAt: Date.now()
 });
+
+function imageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      const maxSide = 1280;
+      const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const context = canvas.getContext("2d");
+      if (!context) {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error("This browser could not prepare the screenshot."));
+        return;
+      }
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(objectUrl);
+      const data = canvas.toDataURL("image/jpeg", 0.76);
+      if (data.length > 4_400_000) {
+        reject(new Error("A screenshot is still too large after compression. Please crop it and try again."));
+      } else resolve(data);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("One screenshot could not be opened. Try saving it as JPG or PNG."));
+    };
+    image.src = objectUrl;
+  });
+}
 
 export default function CallWorkspace() {
   const [setup, setSetup] = useState<CallSetup>(emptySetup);
@@ -41,8 +64,10 @@ export default function CallWorkspace() {
       return Array.isArray(parsed) ? parsed.slice(0, 20) : [];
     } catch { return []; }
   });
-  const [images, setImages] = useState<Array<{ name: string; url: string; size: number }>>([]);
+  const [images, setImages] = useState<Screenshot[]>([]);
   const [notice, setNotice] = useState("");
+  const [analysis, setAnalysis] = useState("");
+  const [analyzing, setAnalyzing] = useState(false);
 
   function update<K extends keyof CallSetup>(key: K, value: CallSetup[K]) {
     setSetup((current) => ({ ...current, [key]: value }));
@@ -61,11 +86,56 @@ export default function CallWorkspace() {
     }
     const accepted = next.slice(0, Math.max(0, 5 - images.length));
     setImages((current) => [...current, ...accepted.map((file) => ({
-      name: file.name,
-      url: URL.createObjectURL(file),
-      size: file.size
+      file, name: file.name, url: URL.createObjectURL(file), size: file.size
     }))]);
-    setNotice("Screenshots are previewed on this device. Image understanding will be connected in a later build.");
+    setAnalysis("");
+    setNotice(accepted.length ? "Screenshots added. Analyse them when you're ready." : "You can add up to 5 screenshots.");
+  }
+
+  function removeImage(index: number) {
+    const target = images[index];
+    if (target) URL.revokeObjectURL(target.url);
+    setImages((current) => current.filter((_, i) => i !== index));
+    setAnalysis("");
+  }
+
+  async function analyseScreenshots() {
+    if (!images.length || analyzing) return;
+    setAnalyzing(true);
+    setAnalysis("");
+    setNotice("Preparing screenshots securely in your browser…");
+    try {
+      const screenshots = await Promise.all(images.map(async (image) => ({
+        name: image.name,
+        image: await imageToDataUrl(image.file)
+      })));
+      setNotice("VOXORA is reading the screenshots and preparing your call briefing…");
+      const response = await fetch("/api/analyze-chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          screenshots,
+          context: {
+            yourName: setup.yourName,
+            callerName: setup.callerName,
+            aboutYou: setup.aboutYou,
+            aboutCaller: setup.aboutCaller,
+            dynamics: setup.dynamics === "Custom" ? setup.customDynamics : setup.dynamics,
+            topic: setup.topic,
+            language: setup.language,
+            opening: setup.opening
+          }
+        })
+      });
+      const data = await response.json() as { analysis?: string; error?: string; screenshotsRead?: number };
+      if (!response.ok || !data.analysis) throw new Error(data.error || "VOXORA could not analyse these screenshots.");
+      setAnalysis(data.analysis);
+      setNotice("Analysis complete. Review the briefing before using it in your conversation.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Unable to analyse screenshots right now.");
+    } finally {
+      setAnalyzing(false);
+    }
   }
 
   function saveSetup() {
@@ -88,29 +158,32 @@ export default function CallWorkspace() {
   function openSetup(item: CallSetup) {
     setSetup(item);
     setImages([]);
-    setNotice("Saved call context opened. Add today's new details before continuing.");
+    setAnalysis("");
+    setNotice("Saved call context opened. Add today's new screenshots and details before analysing.");
   }
 
   function deleteSetup(id: string) {
     const next = saved.filter((entry) => entry.id !== id);
     setSaved(next);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch { /* storage may be unavailable */ }
     if (setup.id === id) setSetup(emptySetup());
     setNotice("Saved call context deleted from this device.");
   }
 
   function clearSetup() {
+    images.forEach((image) => URL.revokeObjectURL(image.url));
     setSetup(emptySetup());
     setImages([]);
+    setAnalysis("");
     setNotice("Started a fresh call setup.");
   }
 
   return (
     <section className="call-workspace section-wrap" id="call-workspace">
       <div className="call-workspace-heading">
-        <span className="eyebrow">VOXORA CALL WORKSPACE · FIRST BUILD</span>
+        <span className="eyebrow">VOXORA CALL WORKSPACE · PHASE 2</span>
         <h2>Prepare once.<br /><span>Continue naturally.</span></h2>
-        <p>Keep your details, the other person's context and today's topic together. Reuse the setup when you speak again.</p>
+        <p>Give VOXORA the background, the relationship and the chat history. Get a clearer picture before the conversation begins.</p>
       </div>
 
       <div className="call-workspace-grid">
@@ -171,21 +244,31 @@ export default function CallWorkspace() {
           <div className="call-upload-area">
             <div className="call-upload-title"><ImagePlus size={18} /><div><strong>Chat screenshots</strong><small>Add up to 5 screenshots (5 MB each)</small></div></div>
             <label className="call-upload-button">Choose screenshots
-              <input type="file" accept="image/*" multiple onChange={(e) => addImages(e.target.files)} />
+              <input type="file" accept="image/*" multiple onChange={(e) => { addImages(e.target.files); e.currentTarget.value = ""; }} />
             </label>
             {images.length > 0 && <div className="call-image-previews">
               {images.map((image, index) => <div className="call-image-preview" key={image.url}>
                 <img src={image.url} alt={image.name} />
-                <button type="button" onClick={() => { URL.revokeObjectURL(image.url); setImages((current) => current.filter((_, i) => i !== index)); }} aria-label="Remove screenshot"><X size={14} /></button>
+                <button type="button" onClick={() => removeImage(index)} aria-label="Remove screenshot"><X size={14} /></button>
                 <small>{image.name}</small>
               </div>)}
             </div>}
-            <p className="call-local-note">Screenshots are currently previewed locally only. They are not uploaded or analysed by AI yet.</p>
+            <p className="call-local-note">Screenshots are analysed only after you press the button. They are sent securely to VOXORA's Cloudflare AI service for this request and are not saved to your account or browser storage.</p>
+            <button type="button" className="call-save-button" onClick={() => void analyseScreenshots()} disabled={!images.length || analyzing}>
+              {analyzing ? <LoaderCircle size={16} className="call-spin" /> : <Sparkles size={16} />}
+              {analyzing ? "Analysing screenshots…" : "Understand chat & prepare replies"}
+            </button>
           </div>
+
+          {analysis && <div className="call-analysis-result">
+            <div className="call-card-heading"><div><span className="call-step">VOXORA INTELLIGENCE</span><h3>Your conversation briefing</h3></div><Sparkles size={18} /></div>
+            <div className="call-analysis-text">{analysis}</div>
+            <button type="button" className="call-quiet-button" onClick={() => { void navigator.clipboard?.writeText(analysis).then(() => setNotice("Briefing copied." )).catch(() => setNotice("Copy is not available in this browser.")); }}>Copy briefing</button>
+          </div>}
 
           <button type="button" className="call-save-button" onClick={saveSetup}><Save size={16} /> Save call context</button>
           {notice && <p className="call-notice" role="status">{notice}</p>}
-          <p className="call-privacy-note"><ShieldCheck size={15} /> Saved text context stays in this browser on this device. Do not upload private chats without considering the other person's privacy.</p>
+          <p className="call-privacy-note"><ShieldCheck size={15} /> Saved text context stays in this browser on this device. Only upload chats you have permission to share. AI analysis can misread text, sarcasm or context, so check the result yourself.</p>
         </div>
 
         <aside className="call-sidebar">
@@ -193,7 +276,7 @@ export default function CallWorkspace() {
             <span className="call-step">02 · NEXT STAGE</span>
             <div className="call-next-icon"><Phone size={22} /></div>
             <h3>Live AI calling</h3>
-            <p>The calling engine is not connected yet. This setup is the foundation for live transcripts, AI responses, voice selection and call controls.</p>
+            <p>The calling engine is not connected yet. This setup now prepares context and replies from screenshots; live call audio and controls are a separate stage.</p>
             <span className="call-status-pill">In development</span>
           </div>
           <div className="call-saved-card">
