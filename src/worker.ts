@@ -430,29 +430,12 @@ async function handleGenerateSpeech(request: Request, env: Env): Promise<Respons
     if (!env.HF_TOKEN) return json({ error: "VOXORA needs its Hugging Face READ token configured in Cloudflare before it can access this private voice Space." }, 503);
     const fileData = await uploadToF5Space(profile, env);
 
-    // The Space imports ZIP profiles into its session state first. generate_speech
-    // expects the selected Radio value (a profile path) and that returned state,
-    // not the raw Gradio FileData upload object.
-    const initialState = { profiles: [], history: [], workspace: null };
-    const gradioSession = crypto.randomUUID();
-    const imported = await callF5Space("import_profiles", [[fileData.path], initialState], env, gradioSession);
-    if (!Array.isArray(imported) || imported.length < 3) {
-      throw new Error("F5-TTS imported the ZIP but returned an unexpected voice-library response.");
-    }
-    const radioUpdate = imported[1] && typeof imported[1] === "object"
-      ? imported[1] as Record<string, unknown>
-      : null;
-    const selectedProfile = typeof radioUpdate?.value === "string" ? radioUpdate.value : "";
-    const appState = imported[2];
-    if (!selectedProfile) {
-      throw new Error("F5-TTS imported the ZIP but did not select a voice profile. Please check that the ZIP is a valid VOXORA voice backup.");
-    }
-
+    // Use the dedicated stateless endpoint. It validates the uploaded ZIP
+    // directly and does not depend on Gradio Radio choices or session state.
     const result = await callF5Space(
-      "generate_speech",
-      [text.trim(), selectedProfile, speedValue, "High", 0.5, appState],
-      env,
-      gradioSession
+      "voxora_generate_speech",
+      [text.trim(), fileData, speedValue, "High", 0.5],
+      env
     );
     return await fetchF5Output(result, "voxora-generated-speech.wav", "audio/wav", env);
   } catch (error) {
