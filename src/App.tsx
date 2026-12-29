@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
   ArrowDown, ArrowRight, AudioLines, AudioWaveform, Check,
@@ -46,38 +46,131 @@ function VoicePlayground() {
   const [reply, setReply] = useState("Hi! I’m VOXORA. Send a message or use the microphone to start talking.");
   const [history, setHistory] = useState<Array<{ role: "user" | "assistant"; content: string }>>(() => {
     try {
+      if (localStorage.getItem("voxora-save-history") === "false") return [];
       const saved = localStorage.getItem("voxora-chat-history");
       const parsed = saved ? JSON.parse(saved) : [];
       return Array.isArray(parsed) ? parsed.filter((item) =>
         item && (item.role === "user" || item.role === "assistant") &&
         typeof item.content === "string"
       ).slice(-12) : [];
-    } catch {
-      return [];
-    }
+    } catch { return []; }
   });
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
   const [autoSpeak, setAutoSpeak] = useState(false);
+  const [liveMode, setLiveMode] = useState(false);
+  const [remember, setRemember] = useState(() => {
+    try { return localStorage.getItem("voxora-save-history") !== "false"; }
+    catch { return false; }
+  });
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [voiceName, setVoiceName] = useState("");
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const liveModeRef = useRef(false);
+  const loadingRef = useRef(false);
+  const speakingRef = useRef(false);
 
   useEffect(() => {
     try {
-      localStorage.setItem("voxora-chat-history", JSON.stringify(history));
-    } catch {
-      setNotice("This browser could not save your conversation on this device.");
+      if (remember) {
+        localStorage.setItem("voxora-save-history", "true");
+        localStorage.setItem("voxora-chat-history", JSON.stringify(history));
+      } else {
+        localStorage.setItem("voxora-save-history", "false");
+        localStorage.removeItem("voxora-chat-history");
+      }
+    } catch { setNotice("This browser could not update conversation storage on this device."); }
+  }, [history, remember]);
+
+  useEffect(() => {
+    if (!("speechSynthesis" in window)) return;
+    const updateVoices = () => setVoices(window.speechSynthesis.getVoices());
+    updateVoices();
+    window.speechSynthesis.onvoiceschanged = updateVoices;
+    return () => { window.speechSynthesis.onvoiceschanged = null; };
+  }, []);
+
+  function stopSpeaking() {
+    window.speechSynthesis?.cancel();
+    speakingRef.current = false;
+    setSpeaking(false);
+  }
+
+  function startListening() {
+    const SpeechRecognition = (window as SpeechWindow).SpeechRecognition || (window as SpeechWindow).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setNotice("Live voice input is not supported in this browser. Try device dictation or type your message.");
+      setLiveMode(false);
+      liveModeRef.current = false;
+      return;
     }
-  }, [history]);
+    if (loadingRef.current || speakingRef.current || listening) return;
+    try {
+      const recognition = new SpeechRecognition();
+      recognitionRef.current = recognition;
+      recognition.lang = "en-NG";
+      recognition.interimResults = false;
+      recognition.onresult = (event) => {
+        const transcript = event.results[0]?.[0]?.transcript ?? "";
+        if (transcript.trim()) void sendMessage(transcript);
+      };
+      recognition.onerror = () => {
+        setListening(false);
+        if (!liveModeRef.current) setNotice("Microphone input was interrupted. Check microphone permission and try again.");
+      };
+      recognition.onend = () => {
+        setListening(false);
+        if (liveModeRef.current && !loadingRef.current && !speakingRef.current) {
+          window.setTimeout(() => startListening(), 350);
+        }
+      };
+      setNotice("");
+      setListening(true);
+      recognition.start();
+    } catch {
+      setListening(false);
+      setNotice("The microphone could not start. Check permission and try again.");
+    }
+  }
+
+  function speakText(text: string) {
+    if (!("speechSynthesis" in window)) {
+      setNotice("Spoken playback is not supported in this browser.");
+      return;
+    }
+    stopSpeaking();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "en-NG";
+    const selectedVoice = voices.find((voice) => voice.name === voiceName);
+    if (selectedVoice) utterance.voice = selectedVoice;
+    utterance.onstart = () => {
+      speakingRef.current = true;
+      setSpeaking(true);
+    };
+    utterance.onend = () => {
+      speakingRef.current = false;
+      setSpeaking(false);
+      if (liveModeRef.current) window.setTimeout(() => startListening(), 300);
+    };
+    utterance.onerror = () => {
+      speakingRef.current = false;
+      setSpeaking(false);
+      if (liveModeRef.current) window.setTimeout(() => startListening(), 300);
+    };
+    window.speechSynthesis.speak(utterance);
+  }
 
   async function sendMessage(message = input) {
     const clean = message.trim().slice(0, 2000);
-    if (!clean || loading) return;
+    if (!clean || loadingRef.current) return;
     const nextHistory = [...history, { role: "user" as const, content: clean }].slice(-12);
     setInput("");
     setHistory(nextHistory);
     setReply("Thinking…");
     setLoading(true);
+    loadingRef.current = true;
     setNotice("");
     try {
       const response = await fetch("/api/chat", {
@@ -89,59 +182,44 @@ function VoicePlayground() {
       if (!response.ok || !data.reply) throw new Error(data.error || "The AI service is not ready yet.");
       setReply(data.reply);
       setHistory([...nextHistory, { role: "assistant" as const, content: data.reply }].slice(-12));
+      if (autoSpeak || liveModeRef.current) speakText(data.reply);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to reach VOXORA right now.";
       setReply("I couldn't reach the AI service. Please try again in a moment.");
       setNotice(message);
+      if (liveModeRef.current) window.setTimeout(() => startListening(), 500);
     } finally {
+      loadingRef.current = false;
       setLoading(false);
     }
   }
 
-  function startListening() {
-    const SpeechRecognition = (window as SpeechWindow).SpeechRecognition || (window as SpeechWindow).webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setNotice("Voice input is not supported in this browser. Try device dictation or type your message.");
-      return;
-    }
-    const recognition = new SpeechRecognition();
-    recognition.lang = "en-NG";
-    recognition.interimResults = false;
-    recognition.onresult = (event) => {
-      const transcript = event.results[0]?.[0]?.transcript ?? "";
-      if (transcript) void sendMessage(transcript);
-    };
-    recognition.onerror = () => {
+  function toggleLiveMode() {
+    const next = !liveModeRef.current;
+    liveModeRef.current = next;
+    setLiveMode(next);
+    if (next) {
+      stopSpeaking();
+      setNotice("Live voice is on. Speak after the microphone starts; VOXORA will answer aloud and listen again.");
+      startListening();
+    } else {
+      recognitionRef.current?.stop();
+      stopSpeaking();
       setListening(false);
-      setNotice("Microphone input was interrupted. Check microphone permission and try again.");
-    };
-    recognition.onend = () => setListening(false);
-    setNotice("");
-    setListening(true);
-    recognition.start();
+      setNotice("Live voice is off.");
+    }
   }
 
   function clearConversation() {
-    window.speechSynthesis?.cancel();
-    setSpeaking(false);
+    recognitionRef.current?.stop();
+    stopSpeaking();
+    setLiveMode(false);
+    liveModeRef.current = false;
     setHistory([]);
     setReply("Hi! I’m VOXORA. Send a message or use the microphone to start talking.");
     setInput("");
     setNotice("This conversation has been cleared from this browser.");
-  }
-
-  function speakReply() {
-    if (!("speechSynthesis" in window)) {
-      setNotice("Spoken playback is not supported in this browser.");
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(reply);
-    utterance.lang = "en-NG";
-    utterance.onstart = () => setSpeaking(true);
-    utterance.onend = () => setSpeaking(false);
-    utterance.onerror = () => setSpeaking(false);
-    window.speechSynthesis.speak(utterance);
+    try { localStorage.removeItem("voxora-chat-history"); } catch { /* storage may be unavailable */ }
   }
 
   return (
@@ -149,31 +227,39 @@ function VoicePlayground() {
       <div className="playground-heading">
         <span className="eyebrow">TRY THE EXPERIENCE</span>
         <h2>Say something.<br /><span>Start a conversation.</span></h2>
-        <p>Talk or type and get a real AI response. Browser voice support may vary by device.</p>
+        <p>Talk or type and get a real AI response. Live voice and available voices depend on your browser and device.</p>
       </div>
       <div className="playground-card">
-        <div className="playground-top"><span><i className="live-dot" /> VOXORA AI</span><small>{loading ? "THINKING" : "VOICE CHAT"}</small></div>
+        <div className="playground-top"><span><i className="live-dot" /> VOXORA AI</span><small>{loading ? "THINKING" : liveMode ? "LIVE VOICE" : "VOICE CHAT"}</small></div>
         <div className={listening ? "demo-orb is-listening" : "demo-orb"}><AudioWaveform size={34} /></div>
-        <p className="demo-status">{listening ? "Listening… speak now" : speaking ? "Speaking…" : loading ? "VOXORA is thinking…" : "Your conversation starts here"}</p>
+        <p className="demo-status">{listening ? "Listening… speak now" : speaking ? "Speaking…" : loading ? "VOXORA is thinking…" : liveMode ? "Live voice is ready" : "Your conversation starts here"}</p>
         <div className="demo-tools">
-          <button type="button" className={autoSpeak ? "demo-tool is-active" : "demo-tool"} onClick={() => setAutoSpeak(!autoSpeak)} aria-pressed={autoSpeak}>
-            <Volume2 size={14} /> Auto-speak {autoSpeak ? "on" : "off"}
-          </button>
+          <button type="button" className={liveMode ? "demo-tool is-active" : "demo-tool"} onClick={toggleLiveMode} aria-pressed={liveMode}><Mic size={14} /> Live voice {liveMode ? "on" : "off"}</button>
+          <button type="button" className={autoSpeak ? "demo-tool is-active" : "demo-tool"} onClick={() => setAutoSpeak(!autoSpeak)} aria-pressed={autoSpeak}><Volume2 size={14} /> Auto-speak {autoSpeak ? "on" : "off"}</button>
           <button type="button" className="demo-tool" onClick={clearConversation} disabled={loading}>Clear chat</button>
         </div>
-        <div className="demo-reply"><span>VOXORA</span><p>{reply}</p><button type="button" onClick={speakReply} aria-label="Speak reply" disabled={loading}><Volume2 size={17} /></button></div>
+        <label className="voice-picker">Assistant voice
+          <select value={voiceName} onChange={(event) => setVoiceName(event.target.value)}>
+            <option value="">Device default voice</option>
+            {voices.map((voice) => <option key={voice.name + voice.lang} value={voice.name}>{voice.name} · {voice.lang}</option>)}
+          </select>
+        </label>
+        <div className="demo-reply"><span>VOXORA</span><p>{reply}</p><button type="button" onClick={() => speaking ? stopSpeaking() : speakText(reply)} aria-label={speaking ? "Stop speaking" : "Speak reply"} disabled={loading}><Volume2 size={17} />{speaking && <X size={13} />}</button></div>
         <form className="demo-form" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}>
-          <input value={input} onChange={(event) => setInput(event.target.value)} placeholder="Type a message…" aria-label="Type a message" maxLength={2000} disabled={loading} />
-          <button type="button" className="demo-mic" onClick={startListening} disabled={listening || loading} aria-label="Start voice input"><Mic size={19} /></button>
+          <input value={input} onChange={(event) => setInput(event.target.value)} placeholder="Type a message…" aria-label="Type a message" maxLength={2000} disabled={loading || liveMode} />
+          <button type="button" className="demo-mic" onClick={startListening} disabled={listening || loading || liveMode} aria-label="Start voice input"><Mic size={19} /></button>
           <button type="submit" className="demo-send" aria-label="Send message" disabled={loading || !input.trim()}><ArrowRight size={18} /></button>
         </form>
+        <label className="memory-setting">
+          <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
+          <span>Save recent conversations on this device</span>
+        </label>
         {notice && <small className="demo-note">{notice}</small>}
-        <small className="demo-disclaimer">Recent messages are saved only in this browser on this device. Clear chat removes them here. Voice input and playback depend on browser support.</small>
+        <small className="demo-disclaimer">Conversation history stays in this browser on this device when saving is on. Turn it off to remove the saved history. Voice input and playback depend on browser support.</small>
       </div>
     </section>
   );
 }
-
 function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [email, setEmail] = useState("");
