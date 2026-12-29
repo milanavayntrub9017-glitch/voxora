@@ -43,12 +43,22 @@ export default function LiveCoach() {
   const [transcript, setTranscript] = useState("");
   const [suggestion, setSuggestion] = useState("");
   const [speaking, setSpeaking] = useState(false);
+  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [selectedVoiceURI, setSelectedVoiceURI] = useState(() => localStorage.getItem("voxora-live-voice") || "");
   const [notice, setNotice] = useState("");
   const [context, setContext] = useState<ActiveCallContext | null>(readContext);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   const transcriptRef = useRef("");
+
+  useEffect(() => {
+    if (!("speechSynthesis" in window)) return;
+    const loadVoices = () => setAvailableVoices(window.speechSynthesis.getVoices());
+    loadVoices();
+    window.speechSynthesis.addEventListener("voiceschanged", loadVoices);
+    return () => window.speechSynthesis.removeEventListener("voiceschanged", loadVoices);
+  }, []);
 
   useEffect(() => {
     const sync = () => setContext(readContext());
@@ -119,7 +129,7 @@ export default function LiveCoach() {
         recorderRef.current = null;
         setListening(false);
       };
-      recorder.start(5000);
+      recorder.start(4000);
       setListening(true);
       setNotice("Listening in short audio segments. Use speakerphone so the microphone can hear both sides.");
     } catch (error) {
@@ -179,7 +189,12 @@ export default function LiveCoach() {
       : context?.language === "Igbo" ? "en-NG"
       : context?.language === "Yoruba" ? "en-NG"
       : context?.language === "Hausa" ? "en-NG" : "en-NG";
-    utterance.rate = 1;
+    const chosenVoice = availableVoices.find((voice) => voice.voiceURI === selectedVoiceURI);
+    if (chosenVoice) {
+      utterance.voice = chosenVoice;
+      utterance.lang = chosenVoice.lang;
+    }
+    utterance.rate = 0.96;
     utterance.pitch = 1;
     utterance.onstart = () => setSpeaking(true);
     utterance.onend = () => setSpeaking(false);
@@ -232,6 +247,13 @@ export default function LiveCoach() {
             {suggesting ? <LoaderCircle size={16} className="call-spin" /> : <Sparkles size={16} />} Get suggestion
           </button>
         </div>
+        <label className="live-coach-voice-picker">AI speaking voice
+          <select value={selectedVoiceURI} onChange={(event) => { setSelectedVoiceURI(event.target.value); localStorage.setItem("voxora-live-voice", event.target.value); }}>
+            <option value="">Default iPhone voice</option>
+            {availableVoices.map((voice) => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} · {voice.lang}</option>)}
+          </select>
+          <small>Uses voices installed on your device. The available voices depend on iPhone and browser settings.</small>
+        </label>
         <div className="live-coach-columns">
           <div className="live-coach-panel">
             <div className="live-coach-panel-heading"><strong>Live transcript</strong><span>{transcribing ? "Updating…" : transcript ? "Text captured" : "Waiting for speech"}</span></div>
@@ -249,7 +271,7 @@ export default function LiveCoach() {
         </div>
         <div className="live-coach-footer">
           <button type="button" className="live-coach-clear" onClick={clearSession}><Trash2 size={14} /> Clear session</button>
-          <p>{notice || "Audio is processed in short segments for transcription and is not saved in VOXORA conversation history."}</p>
+          <p>{notice || "Audio is processed in 4-second segments for transcription. Suggestions are spoken only when you tap Speak suggestion."}</p>
         </div>
         <p className="live-coach-disclaimer"><MicOff size={14} /> This is microphone-based coaching, not a connected phone call. It cannot directly access cellular-call audio; speakerphone may let the microphone pick up both sides. Do not record anyone without their clear consent.</p>
       </div>
