@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AudioWaveform, Mic, Phone, PhoneOff, Send, ShieldCheck, Volume2, LoaderCircle, Headphones, Square } from "lucide-react";
+import { AudioWaveform, Mic, Phone, PhoneOff, Send, ShieldCheck, Volume2, LoaderCircle, Headphones, Square, Copy, ExternalLink } from "lucide-react";
 import "./ai-phone-call.css";
 
 type Message = { role: "user" | "assistant"; content: string };
@@ -265,6 +265,21 @@ export default function AIPhoneCall() {
     window.speechSynthesis.speak(utterance);
   }
 
+  async function copyReplyForZonos() {
+    if (!deviceVoiceText.trim()) return;
+    try {
+      await navigator.clipboard.writeText(deviceVoiceText);
+      setNotice("VOXORA's reply copied. Open ZONOS and paste it into the text box.");
+    } catch {
+      setNotice("Copy is unavailable in this browser. Select and copy VOXORA's reply from the transcript, then open ZONOS.");
+    }
+  }
+
+  function openZonosStudio() {
+    window.open("https://zyphra.com/zonos3-mini/localplayground/lite?api=web", "_blank", "noopener,noreferrer");
+    setNotice("ZONOS opened in a new tab. Paste the copied reply and select your permitted reference voice there.");
+  }
+
   async function sendMessage(raw = message) {
     const clean = raw.trim().slice(0, 2000);
     if (!clean || !activeRef.current || !profile || !consent || busyRef.current) return;
@@ -448,6 +463,12 @@ export default function AIPhoneCall() {
           <Headphones size={17} /><span>Device voice fallback · not the cloned voice</span>
           <button type="button" onClick={() => playDeviceVoice(deviceVoiceText)} disabled={speaking}>Play device voice</button>
           {speaking && <button type="button" onClick={() => { window.speechSynthesis.cancel(); setSpeaking(false); setDeviceVoiceActive(false); }}>Stop voice</button>}
+          <div className="ai-call-zonos-note">
+            <strong>Try ZONOS voice cloning</strong>
+            <small>Use your browser-based ZONOS studio as a temporary manual handoff. Copy this reply, open ZONOS, then paste the text and choose your permitted voice sample. This is not yet an automatic VOXORA connection.</small>
+            <button type="button" onClick={() => void copyReplyForZonos()}><Copy size={14} /> Copy reply for ZONOS</button>
+            <button type="button" onClick={openZonosStudio}><ExternalLink size={14} /> Open ZONOS cloning studio</button>
+          </div>
         </div>}
         {active && <div className="ai-call-options">
           <label><input type="checkbox" checked={autoListen} onChange={(event) => setAutoListen(event.target.checked)} /> Automatically listen after VOXORA speaks</label>
