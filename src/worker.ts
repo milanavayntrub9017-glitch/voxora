@@ -89,8 +89,10 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
       return json({ error: "The AI model returned an empty response. Please try again." }, 502);
     }
     return json({ reply });
-  } catch {
-    return json({ error: "VOXORA could not process that message. Please try again." }, 500);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("VOXORA Workers AI request failed:", detail);
+    return json({ error: "Workers AI request failed: " + detail.slice(0, 240) }, 500);
   }
 }
 
