@@ -466,23 +466,66 @@ async function handleGenerateSpeech(request: Request, env: Env): Promise<Respons
 
 const ZONOS_MODEL_ORIGIN = "https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/main/web/";
 
-function handleZonosModels(request: Request): Response {
+async function handleZonosModels(request: Request): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
   }
+
   const url = new URL(request.url);
   const key = url.pathname.slice("/zonos-models/".length);
   let decoded = "";
-  try { decoded = decodeURIComponent(key); } catch { return new Response("Not found", { status: 404 }); }
-  if (!key || decoded.split("/").includes("..")) return new Response("Not found", { status: 404 });
-  return new Response(null, {
-    status: 302,
-    headers: {
-      Location: ZONOS_MODEL_ORIGIN + key,
+  try { decoded = decodeURIComponent(key); }
+  catch { return new Response("Not found", { status: 404 }); }
+
+  const segments = decoded.split("/");
+  if (!decoded || segments.some((part) => !part || part === "." || part === ".." || part.includes("\\\\"))) {
+    return new Response("Not found", { status: 404 });
+  }
+
+  // Proxy model files through this Worker instead of redirecting the browser
+  // to Hugging Face. This keeps model JSON, manifests and large shard requests
+  // same-origin and preserves HTTP Range responses used by the ZONOS engine.
+  const upstreamPath = segments.map((part) => encodeURIComponent(part)).join("/");
+  const upstreamUrl = ZONOS_MODEL_ORIGIN + upstreamPath;
+  const upstreamHeaders = new Headers();
+  for (const name of ["Accept", "Range", "If-Range"]) {
+    const value = request.headers.get(name);
+    if (value) upstreamHeaders.set(name, value);
+  }
+
+  try {
+    // The Worker compatibility date is after 2026-12-22, when fetch defaults
+    // to rejecting redirects. Hugging Face resolve URLs redirect to file CDN
+    // hosts, so explicitly follow that trusted, fixed-origin redirect.
+    const upstream = await fetch(upstreamUrl, {
+      method: request.method,
+      headers: upstreamHeaders,
+      redirect: "follow"
+    });
+
+    const headers = new Headers({
       "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer"
+    });
+    for (const name of ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified"]) {
+      const value = upstream.headers.get(name);
+      if (value) headers.set(name, value);
     }
-  });
+
+    return new Response(request.method === "HEAD" ? null : upstream.body, {
+      status: upstream.status,
+      statusText: upstream.statusText,
+      headers
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("VOXORA ZONOS model proxy failed:", decoded, detail);
+    return new Response("Could not retrieve ZONOS model file: " + detail.slice(0, 220), {
+      status: 502,
+      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
+    });
+  }
 }
 
 export default {
