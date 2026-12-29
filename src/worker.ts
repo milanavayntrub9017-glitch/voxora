@@ -139,29 +139,24 @@ async function handleChatAnalysis(request: Request, env: Env): Promise<Response>
   ].join("\n");
 
   try {
-    const extracted: string[] = [];
-    for (let i = 0; i < screenshots.length; i++) {
-      const shot = screenshots[i];
-      const vision = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
-        messages: [{
-          role: "user",
-          content: [
-            {
-              type: "text",
-              text: "You are performing OCR on a screenshot of a text-message conversation. Read the actual text in the message bubbles, not the app interface. Transcribe every visible message from top to bottom in exact order. Preserve exact spelling, punctuation, emojis and line breaks. Identify the sender using visible names or LEFT/RIGHT when names are not shown. Include visible timestamps. Do not summarize, infer, or invent anything. For only an unreadable word use [unclear]. If the screenshot contains readable messages, you must transcribe them rather than claiming the image is unreadable. Output only the transcript."
-            },
-            { type: "image_url", image_url: { url: shot.image } }
-          ]
-        }],
-        max_completion_tokens: 4096,
-        temperature: 0.1
-      });
-      const transcript = extractText(vision?.choices?.[0]?.message?.content) || extractText(vision?.response) || extractText(vision);
-      const usefulTranscript = transcript && !/cannot (?:read|transcribe)|unable to (?:read|transcribe)|not (?:clear|readable)|unreadable/i.test(transcript)
-        ? transcript
-        : "";
-      extracted.push("SCREENSHOT " + (i + 1) + " (" + shot.name + ")\n" + (usefulTranscript || "NO RELIABLE TRANSCRIPTION: The image model could not confidently read the message text. Do not infer or invent the conversation."));
-    }
+    // Send all selected screenshots in one vision request instead of waiting
+    // for a separate model round-trip for each image.
+    const visionContent: Array<Record<string, unknown>> = [{
+      type: "text",
+      text: "You are performing OCR on screenshots of a text-message conversation. For EACH image, transcribe every visible message from top to bottom in exact order. Start each image section with its screenshot number and filename. Preserve exact spelling, punctuation, emojis and line breaks. Identify senders using visible names or LEFT/RIGHT when names are not shown. Include visible timestamps. Ignore app interface text unless it helps identify a sender. Do not summarize, infer, or invent anything. Mark only unreadable words as [unclear]. If messages are readable, transcribe them. Output only the transcripts."
+    }];
+    screenshots.forEach((shot, index) => {
+      visionContent.push({ type: "text", text: "IMAGE " + (index + 1) + ": " + shot.name });
+      visionContent.push({ type: "image_url", image_url: { url: shot.image } });
+    });
+
+    const vision = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
+      messages: [{ role: "user", content: visionContent }],
+      max_completion_tokens: 1800,
+      temperature: 0.1
+    });
+    const transcript = extractText(vision?.choices?.[0]?.message?.content) || extractText(vision?.response) || extractText(vision);
+    const extracted = [transcript || "NO RELIABLE TRANSCRIPTION: The image model returned no readable message text. Do not infer or invent the conversation."];
 
     if (extracted.every((item) => item.includes("NO RELIABLE TRANSCRIPTION"))) {
       return json({ error: "VOXORA could not read the message text clearly. Please upload a sharper screenshot or crop the chat bubbles so the text is larger. No conversation details were guessed." }, 422);
@@ -178,7 +173,7 @@ async function handleChatAnalysis(request: Request, env: Env): Promise<Response>
           content: "CALL CONTEXT\n" + contextText + "\n\nSCREENSHOT TRANSCRIPTIONS\n" + extracted.join("\n\n")
         }
       ],
-      max_completion_tokens: 1100,
+      max_completion_tokens: 850,
       temperature: 0.35,
       chat_template_kwargs: { enable_thinking: false, clear_thinking: true }
     });
