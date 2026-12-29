@@ -8,7 +8,7 @@ type Message = { role: "user" | "assistant"; content: string };
 type CallContext = {
   callerName?: string; yourName?: string; aboutYou?: string; aboutCaller?: string;
   dynamics?: string; topic?: string; language?: string; opening?: string;
-  briefing?: string; updatedAt?: number;
+  briefing?: string; callerProfileId?: string; previousConversations?: string; updatedAt?: number;
 };
 type RecognitionResult = { results: ArrayLike<ArrayLike<{ transcript: string }>> };
 type Recognition = {
@@ -31,6 +31,23 @@ function getContext(): CallContext | null {
     const value = JSON.parse(localStorage.getItem(CONTEXT_KEY) || "null");
     return value && typeof value === "object" ? value as CallContext : null;
   } catch { return null; }
+}
+
+function getCallerHistoryContext(context: CallContext | null) {
+  if (!context?.callerName) return "";
+  try {
+    const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+    if (!Array.isArray(raw)) return "";
+    const matches = raw.filter((item) => item && (context.callerProfileId
+      ? item.callerProfileId === context.callerProfileId
+      : String(item.caller || "").toLowerCase() === context.callerName?.toLowerCase()))
+      .slice(0, 5);
+    return matches.map((item) => {
+      const messages = Array.isArray(item.messages) ? item.messages.slice(-8) : [];
+      const transcript = messages.map((message: Message) => (message.role === "user" ? "User" : "VOXORA") + ": " + String(message.content || "").slice(0, 500)).join("\\n");
+      return "Previous session (" + new Date(item.date).toLocaleDateString() + "):\\n" + transcript;
+    }).join("\\n\\n").slice(0, 5000);
+  } catch { return ""; }
 }
 
 function formatDuration(seconds: number) {
@@ -363,7 +380,7 @@ export default function AIPhoneCall() {
         body: JSON.stringify({
           messages: next,
           personality: "friendly",
-          callContext: context,
+          callContext: { ...context, previousConversations: getCallerHistoryContext(context) },
           responseMode: "voice-call"
         })
       });
@@ -481,6 +498,7 @@ export default function AIPhoneCall() {
         history.unshift({
           id: "call-" + Date.now(),
           caller: context?.callerName || "VOXORA",
+          callerProfileId: context?.callerProfileId || "",
           date: new Date().toISOString(),
           durationSeconds: elapsed,
           messages: finalMessages
