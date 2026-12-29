@@ -30,7 +30,7 @@ function imageToDataUrl(file: File): Promise<string> {
     const objectUrl = URL.createObjectURL(file);
     const image = new Image();
     image.onload = () => {
-      const maxSide = 1280;
+      const maxSide = 2048;
       const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(image.width * scale));
@@ -43,7 +43,7 @@ function imageToDataUrl(file: File): Promise<string> {
       }
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(objectUrl);
-      const data = canvas.toDataURL("image/jpeg", 0.76);
+      const data = canvas.toDataURL("image/jpeg", 0.9);
       if (data.length > 4_400_000) {
         reject(new Error("A screenshot is still too large after compression. Please crop it and try again."));
       } else resolve(data);
