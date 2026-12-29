@@ -268,6 +268,130 @@ async function handleLiveCoach(request: Request, env: Env): Promise<Response> {
   return handleChat(chatRequest, env);
 }
 
+
+const F5_SPACE_URL = "https://louix31-voxora-voice-clone.hf.space";
+
+async function uploadToF5Space(file: File): Promise<Record<string, unknown>> {
+  const form = new FormData();
+  form.append("files", file, file.name);
+  const response = await fetch(F5_SPACE_URL + "/gradio_api/upload", { method: "POST", body: form });
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      throw new Error("The Hugging Face Space requires authentication for uploads. We need to configure its access before this feature can run.");
+    }
+    throw new Error("The F5-TTS Space could not accept the uploaded file (HTTP " + response.status + ").");
+  }
+  const paths = await response.json() as unknown;
+  if (!Array.isArray(paths) || typeof paths[0] !== "string") {
+    throw new Error("The F5-TTS Space returned an invalid upload response.");
+  }
+  return { path: paths[0], meta: { _type: "gradio.FileData" } };
+}
+
+async function callF5Space(apiName: string, data: unknown[]): Promise<unknown> {
+  const response = await fetch(F5_SPACE_URL + "/gradio_api/call/v2/" + apiName, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ data })
+  });
+  if (!response.ok) {
+    throw new Error("The F5-TTS Space could not start " + apiName + " (HTTP " + response.status + ").");
+  }
+  const result = await response.json() as { event_id?: unknown };
+  if (typeof result.event_id !== "string" || !result.event_id) {
+    throw new Error("The F5-TTS Space did not return a processing ID.");
+  }
+
+  const eventsResponse = await fetch(
+    F5_SPACE_URL + "/gradio_api/call/" + apiName + "/" + encodeURIComponent(result.event_id),
+    { headers: { Accept: "text/event-stream" } }
+  );
+  if (!eventsResponse.ok) {
+    throw new Error("The F5-TTS Space could not return the " + apiName + " result (HTTP " + eventsResponse.status + ").");
+  }
+  const stream = await eventsResponse.text();
+  for (const block of stream.split(/\r?\n\r?\n/)) {
+    const eventName = block.match(/^event:\s*(.+)$/m)?.[1]?.trim();
+    const dataText = block.split(/\r?\n/).filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trim()).join("\n");
+    if (eventName === "error") throw new Error("F5-TTS reported an error while processing the request.");
+    if (eventName === "complete" && dataText) {
+      try { return JSON.parse(dataText) as unknown; }
+      catch { throw new Error("The F5-TTS Space returned an unreadable result."); }
+    }
+  }
+  throw new Error("The F5-TTS Space did not finish processing. Please try again.");
+}
+
+async function fetchF5Output(result: unknown, filename: string, fallbackType: string): Promise<Response> {
+  const output = Array.isArray(result) ? result[0] : result;
+  const item = output && typeof output === "object" ? output as Record<string, unknown> : null;
+  const outputUrl = typeof output === "string" ? output : item?.url;
+  if (typeof outputUrl !== "string" || !outputUrl) {
+    throw new Error("F5-TTS finished, but did not provide a downloadable file.");
+  }
+  const fileUrl = new URL(outputUrl, F5_SPACE_URL).toString();
+  const fileResponse = await fetch(fileUrl);
+  if (!fileResponse.ok || !fileResponse.body) {
+    throw new Error("F5-TTS created a file, but VOXORA could not retrieve it.");
+  }
+  const contentType = typeof item?.mime_type === "string"
+    ? item.mime_type
+    : fileResponse.headers.get("content-type") || fallbackType;
+  return new Response(fileResponse.body, {
+    headers: {
+      "Content-Type": contentType,
+      "Content-Disposition": 'attachment; filename="' + filename + '"',
+      "Cache-Control": "no-store"
+    }
+  });
+}
+
+async function handleVoiceProfile(request: Request): Promise<Response> {
+  if (request.method !== "POST") return json({ error: "Use POST to create a voice profile." }, 405);
+  try {
+    const form = await request.formData();
+    const video = form.get("video");
+    const transcript = form.get("transcript");
+    const consent = form.get("consent") === "true";
+    if (!(video instanceof File) || !video.size) return json({ error: "Choose a reference video first." }, 400);
+    if (video.size > 40 * 1024 * 1024) return json({ error: "The reference video is too large. Please use a video under 40 MB." }, 413);
+    if (typeof transcript !== "string" || !transcript.trim() || transcript.length > 3000) return json({ error: "Enter the exact words spoken in the reference video." }, 400);
+    if (!consent) return json({ error: "Confirm that you are the speaker or have the speaker's explicit permission." }, 400);
+
+    const fileData = await uploadToF5Space(video);
+    const result = await callF5Space("create_voice_profile", [fileData, transcript.trim(), true]);
+    return await fetchF5Output(result, "voxora-voice-profile.zip", "application/zip");
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "Unknown processing error.";
+    console.error("VOXORA F5-TTS profile creation failed:", detail);
+    return json({ error: detail.slice(0, 260) }, 502);
+  }
+}
+
+async function handleGenerateSpeech(request: Request): Promise<Response> {
+  if (request.method !== "POST") return json({ error: "Use POST to generate speech." }, 405);
+  try {
+    const form = await request.formData();
+    const profile = form.get("profile");
+    const text = form.get("text");
+    const speedValue = Number(form.get("speed") ?? "1");
+    if (!(profile instanceof File) || !profile.size) return json({ error: "Choose your saved voice profile ZIP." }, 400);
+    if (profile.size > 12 * 1024 * 1024) return json({ error: "The voice profile ZIP is too large. Please use a file under 12 MB." }, 413);
+    if (!profile.name.toLowerCase().endsWith(".zip")) return json({ error: "Choose a compatible F5-TTS .zip voice profile." }, 400);
+    if (typeof text !== "string" || !text.trim() || text.length > 3000) return json({ error: "Enter the text you want the voice to speak (up to 3,000 characters)." }, 400);
+    if (!Number.isFinite(speedValue) || speedValue < 0.75 || speedValue > 1.25) return json({ error: "Choose a speech speed between 0.75× and 1.25×." }, 400);
+
+    const fileData = await uploadToF5Space(profile);
+    const result = await callF5Space("generate_speech", [text.trim(), fileData, speedValue]);
+    return await fetchF5Output(result, "voxora-generated-speech.wav", "audio/wav");
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "Unknown processing error.";
+    console.error("VOXORA F5-TTS speech generation failed:", detail);
+    return json({ error: detail.slice(0, 260) }, 502);
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -275,6 +399,8 @@ export default {
     if (url.pathname === "/api/transcribe") return handleAudioTranscription(request, env);
     if (url.pathname === "/api/live-coach") return handleLiveCoach(request, env);
     if (url.pathname === "/api/analyze-chat") return handleChatAnalysis(request, env);
+    if (url.pathname === "/api/voice-profile") return handleVoiceProfile(request);
+    if (url.pathname === "/api/generate-speech") return handleGenerateSpeech(request);
     return env.ASSETS.fetch(request);
   }
 };
