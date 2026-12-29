@@ -217,10 +217,59 @@ async function handleChatAnalysis(request: Request, env: Env): Promise<Response>
   }
 }
 
+async function handleAudioTranscription(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") return json({ error: "Use POST to transcribe an audio segment." }, 405);
+  if (!env.AI) return json({ error: "The VOXORA AI binding is not available." }, 503);
+  let body: { audio?: unknown; mimeType?: unknown };
+  try { body = await request.json() as typeof body; }
+  catch { return json({ error: "The audio request must be valid JSON." }, 400); }
+  if (typeof body.audio !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.audio)) {
+    return json({ error: "The audio segment is missing or invalid." }, 400);
+  }
+  if (body.audio.length > 5_000_000) return json({ error: "This audio segment is too large. Try shorter recording intervals." }, 413);
+  try {
+    const result = await env.AI.run("@cf/openai/whisper", { audio: body.audio });
+    const text = extractText(result?.text) || extractText(result);
+    return json({ text });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("VOXORA audio transcription failed:", detail);
+    return json({ error: "Audio transcription failed: " + detail.slice(0, 180) }, 500);
+  }
+}
+
+async function handleLiveCoach(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") return json({ error: "Use POST to request a live suggestion." }, 405);
+  let body: { transcript?: unknown; callContext?: unknown };
+  try { body = await request.json() as typeof body; }
+  catch { return json({ error: "The live coaching request must be valid JSON." }, 400); }
+  if (typeof body.transcript !== "string" || !body.transcript.trim()) {
+    return json({ error: "Capture some speech before requesting a suggestion." }, 400);
+  }
+  const transcript = body.transcript.trim().slice(-8000);
+  const chatRequest = new Request(request.url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      messages: [{
+        role: "user",
+        content: "You are assisting discreetly during a live conversation. Here is the most recent transcribed speech (it may include both speakers and transcription errors):\\n\\n" +
+          transcript +
+          "\\n\\nBased on this speech and my active caller briefing, give me one concise, natural response I could choose to say next. If a question is appropriate, include it. Do not invent facts, assume motives, or speak as though you are me. If the transcript is unclear, say what needs clarification instead of guessing."
+      }],
+      personality: "friendly",
+      callContext: body.callContext
+    })
+  });
+  return handleChat(chatRequest, env);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/api/chat") return handleChat(request, env);
+    if (url.pathname === "/api/transcribe") return handleAudioTranscription(request, env);
+    if (url.pathname === "/api/live-coach") return handleLiveCoach(request, env);
     if (url.pathname === "/api/analyze-chat") return handleChatAnalysis(request, env);
     return env.ASSETS.fetch(request);
   }
