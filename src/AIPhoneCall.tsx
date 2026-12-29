@@ -58,6 +58,7 @@ export default function AIPhoneCall() {
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [deviceVoiceActive, setDeviceVoiceActive] = useState(false);
   const [autoListen, setAutoListen] = useState(true);
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState("");
@@ -106,6 +107,7 @@ export default function AIPhoneCall() {
       try { recorderRef.current?.stop(); } catch { /* recorder already stopped */ }
       streamRef.current?.getTracks().forEach((track) => track.stop());
       if (audioUrl) URL.revokeObjectURL(audioUrl);
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     };
   }, [audioUrl]);
 
@@ -254,24 +256,50 @@ export default function AIPhoneCall() {
       const data = await response.json() as { reply?: string; error?: string };
       if (!response.ok || !data.reply) throw new Error(data.error || "VOXORA could not prepare a reply.");
 
+      const updated = [...next, { role: "assistant" as const, content: data.reply }].slice(-12);
+      messagesRef.current = updated;
+      setMessages(updated);
+
       const speech = new FormData();
       speech.append("profile", profile, profile.name);
       speech.append("text", data.reply);
       speech.append("speed", "1");
-      setNotice("VOXORA is preparing your voice response…");
+      setNotice("VOXORA is preparing your cloned voice response…");
       const speechResponse = await fetch("/api/generate-speech", { method: "POST", body: speech });
       if (!speechResponse.ok) {
         const errorData = await speechResponse.json().catch(() => ({})) as { error?: string };
-        throw new Error(errorData.error || "The text reply is ready, but voice generation failed.");
+        const detail = errorData.error || "Voice generation is temporarily unavailable.";
+        const quotaLimited = /zerogpu|free.{0,30}quota|quota.{0,30}(exceed|limit)|exceeded.{0,30}quota/i.test(detail);
+        if (quotaLimited && "speechSynthesis" in window) {
+          const utterance = new SpeechSynthesisUtterance(data.reply);
+          utterance.lang = context?.language || "en-NG";
+          utterance.rate = 1;
+          utterance.onstart = () => setSpeaking(true);
+          utterance.onend = () => {
+            setSpeaking(false);
+            setDeviceVoiceActive(false);
+            handleAudioEnded();
+          };
+          utterance.onerror = () => {
+            setSpeaking(false);
+            setDeviceVoiceActive(false);
+            setNotice("Your reply is saved above. Your device could not play its fallback voice, but you can still read it.");
+          };
+          setDeviceVoiceActive(true);
+          setNotice("F5-TTS free GPU quota is temporarily exhausted. VOXORA is using your device's built-in voice instead; this is not the cloned voice.");
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(utterance);
+        } else {
+          setNotice(detail + " Your text reply is saved above. You can read it or continue by typing.");
+        }
+        return;
       }
       const blob = await speechResponse.blob();
-      if (!blob.size) throw new Error("The generated voice response was empty. Please try again.");
+      if (!blob.size) throw new Error("The generated voice response was empty. Your text reply is saved above.");
       const url = URL.createObjectURL(blob);
       setAudioUrl(url);
-      const updated = [...next, { role: "assistant" as const, content: data.reply }].slice(-12);
-      messagesRef.current = updated;
-      setMessages(updated);
-      setNotice("VOXORA is speaking. You can interrupt at any time.");
+      setDeviceVoiceActive(false);
+      setNotice("VOXORA is speaking in your cloned voice. You can interrupt at any time.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "The call response could not be completed.");
     } finally {
@@ -318,7 +346,9 @@ export default function AIPhoneCall() {
     setActive(false);
     stopMicrophone();
     if (audioRef.current) audioRef.current.pause();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     setSpeaking(false);
+    setDeviceVoiceActive(false);
     if (audioUrl) URL.revokeObjectURL(audioUrl);
     setAudioUrl("");
     const finalMessages = messagesRef.current;
@@ -341,7 +371,9 @@ export default function AIPhoneCall() {
 
   function interruptAndListen() {
     if (audioRef.current) audioRef.current.pause();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     setSpeaking(false);
+    setDeviceVoiceActive(false);
     setNotice("You interrupted VOXORA. Your turn…");
     window.setTimeout(() => startListening(), 150);
   }
@@ -387,8 +419,12 @@ export default function AIPhoneCall() {
           )) : <div className="ai-call-empty">Your conversation will appear here after you begin.</div>}
         </div>
         {audioUrl && <div className="ai-call-audio">
-          <Volume2 size={17} /><span>VOXORA voice response</span>
+          <Volume2 size={17} /><span>VOXORA cloned voice response</span>
           <audio ref={audioRef} controls src={audioUrl} onEnded={handleAudioEnded}>Audio playback is not supported by this browser.</audio>
+        </div>}
+        {deviceVoiceActive && <div className="ai-call-audio ai-call-device-voice">
+          <Headphones size={17} /><span>Device voice fallback · not the cloned voice</span>
+          <button type="button" onClick={() => { window.speechSynthesis.cancel(); setSpeaking(false); setDeviceVoiceActive(false); }}>Stop voice</button>
         </div>}
         {active && <div className="ai-call-options">
           <label><input type="checkbox" checked={autoListen} onChange={(event) => setAutoListen(event.target.checked)} /> Automatically listen after VOXORA speaks</label>
@@ -413,7 +449,7 @@ export default function AIPhoneCall() {
           </>}
         </div>
         {notice && <p className="ai-call-notice" role="status">{notice}</p>}
-        <small className="ai-call-disclaimer">This is still a turn-by-turn AI voice session, not a phone-network call or full-duplex live audio. Automatic listening uses browser speech recognition where available, otherwise short microphone recordings and VOXORA's existing Whisper transcription endpoint. Transcription and voice generation depend on free service availability.</small>
+        <small className="ai-call-disclaimer">This is still a turn-by-turn AI voice session, not a phone-network call or full-duplex live audio. Automatic listening uses browser speech recognition where available, otherwise short microphone recordings and VOXORA's existing Whisper transcription endpoint. If the F5-TTS free GPU quota runs out, VOXORA can use your device's built-in voice as a temporary fallback; that voice is not cloned.</small>
       </div>
     </section>
   );
