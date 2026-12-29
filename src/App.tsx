@@ -72,6 +72,17 @@ function VoicePlayground() {
   const liveModeRef = useRef(false);
   const loadingRef = useRef(false);
   const speakingRef = useRef(false);
+  const recognitionActiveRef = useRef(false);
+  const manualInterruptRef = useRef(false);
+  const listenTimerRef = useRef<number | null>(null);
+
+  function scheduleListening(delay = 300) {
+    if (listenTimerRef.current !== null) window.clearTimeout(listenTimerRef.current);
+    listenTimerRef.current = window.setTimeout(() => {
+      listenTimerRef.current = null;
+      if (liveModeRef.current && !manualInterruptRef.current && !loadingRef.current && !speakingRef.current) startListening();
+    }, delay);
+  }
 
   useEffect(() => {
     try {
@@ -107,30 +118,34 @@ function VoicePlayground() {
       liveModeRef.current = false;
       return;
     }
-    if (loadingRef.current || speakingRef.current || listening) return;
+    if (loadingRef.current || speakingRef.current || recognitionActiveRef.current) return;
     try {
       const recognition = new SpeechRecognition();
       recognitionRef.current = recognition;
+      recognitionActiveRef.current = true;
       recognition.lang = "en-NG";
       recognition.interimResults = false;
       recognition.onresult = (event) => {
         const transcript = event.results[0]?.[0]?.transcript ?? "";
+        recognitionActiveRef.current = false;
+        try { recognition.stop(); } catch { /* recognition may already have stopped */ }
         if (transcript.trim()) void sendMessage(transcript);
       };
       recognition.onerror = () => {
+        recognitionActiveRef.current = false;
         setListening(false);
         if (!liveModeRef.current) setNotice("Microphone input was interrupted. Check microphone permission and try again.");
       };
       recognition.onend = () => {
+        recognitionActiveRef.current = false;
         setListening(false);
-        if (liveModeRef.current && !loadingRef.current && !speakingRef.current) {
-          window.setTimeout(() => startListening(), 350);
-        }
+        if (liveModeRef.current && !manualInterruptRef.current && !loadingRef.current && !speakingRef.current) scheduleListening(350);
       };
       setNotice("");
       setListening(true);
       recognition.start();
     } catch {
+      recognitionActiveRef.current = false;
       setListening(false);
       setNotice("The microphone could not start. Check permission and try again.");
     }
@@ -153,12 +168,12 @@ function VoicePlayground() {
     utterance.onend = () => {
       speakingRef.current = false;
       setSpeaking(false);
-      if (liveModeRef.current) window.setTimeout(() => startListening(), 300);
+      if (liveModeRef.current && !manualInterruptRef.current) scheduleListening(300);
     };
     utterance.onerror = () => {
       speakingRef.current = false;
       setSpeaking(false);
-      if (liveModeRef.current) window.setTimeout(() => startListening(), 300);
+      if (liveModeRef.current && !manualInterruptRef.current) scheduleListening(300);
     };
     window.speechSynthesis.speak(utterance);
   }
@@ -196,11 +211,23 @@ function VoicePlayground() {
   }
 
   function interruptAndListen() {
+    manualInterruptRef.current = true;
+    if (listenTimerRef.current !== null) {
+      window.clearTimeout(listenTimerRef.current);
+      listenTimerRef.current = null;
+    }
+    try { recognitionRef.current?.stop(); } catch { /* no active recognition */ }
+    recognitionActiveRef.current = false;
     stopSpeaking();
     if (liveModeRef.current) {
-      setNotice("You can speak now. VOXORA is listening.");
-      window.setTimeout(() => startListening(), 120);
+      setNotice("Speech interrupted. Speak now.");
+      listenTimerRef.current = window.setTimeout(() => {
+        listenTimerRef.current = null;
+        manualInterruptRef.current = false;
+        startListening();
+      }, 250);
     } else {
+      manualInterruptRef.current = false;
       setNotice("Speech stopped. Tap the microphone to speak.");
     }
   }
@@ -210,10 +237,15 @@ function VoicePlayground() {
     liveModeRef.current = next;
     setLiveMode(next);
     if (next) {
+      manualInterruptRef.current = false;
       stopSpeaking();
       setNotice("Live voice is on. Speak after the microphone starts; VOXORA will answer aloud and listen again.");
       startListening();
     } else {
+      manualInterruptRef.current = false;
+      if (listenTimerRef.current !== null) window.clearTimeout(listenTimerRef.current);
+      listenTimerRef.current = null;
+      recognitionActiveRef.current = false;
       recognitionRef.current?.stop();
       stopSpeaking();
       setListening(false);
@@ -222,6 +254,10 @@ function VoicePlayground() {
   }
 
   function clearConversation() {
+    manualInterruptRef.current = false;
+    if (listenTimerRef.current !== null) window.clearTimeout(listenTimerRef.current);
+    listenTimerRef.current = null;
+    recognitionActiveRef.current = false;
     recognitionRef.current?.stop();
     stopSpeaking();
     setLiveMode(false);
