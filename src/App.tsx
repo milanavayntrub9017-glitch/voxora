@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import CallWorkspace from "./CallWorkspace";
 import LiveCoach from "./LiveCoach";
+import VoiceStudio from "./VoiceStudio";
 import {
   ArrowDown, ArrowRight, AudioLines, AudioWaveform, Check, Copy,
   Headphones, LockKeyhole, Menu, Mic, RefreshCw, ShieldCheck, Sparkles,
@@ -538,6 +539,7 @@ function App() {
         <nav className={menuOpen ? "nav nav-open" : "nav"}>
           <a href="#features" onClick={() => setMenuOpen(false)}>Features</a>
           <a href="#how" onClick={() => setMenuOpen(false)}>How it works</a>
+          <a href="#voice-studio" onClick={() => setMenuOpen(false)}>Voice Studio</a>
           <a href="#privacy" onClick={() => setMenuOpen(false)}>Privacy</a>
           <a className="nav-cta" href="#early-access" onClick={() => setMenuOpen(false)}>Get early access <ArrowRight size={15} /></a>
         </nav>
@@ -579,6 +581,7 @@ function App() {
 
       <CallWorkspace />
       <LiveCoach />
+      <VoiceStudio />
       <VoicePlayground />\n\n      <section className="trust-strip">
         <div><span className="strip-icon"><Mic size={17} /></span><span>Voice-first experience</span></div>
         <div><span className="strip-icon"><ShieldCheck size={17} /></span><span>Privacy-conscious by design</span></div>
