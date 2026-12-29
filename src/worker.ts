@@ -273,7 +273,7 @@ async function handleLiveCoach(request: Request, env: Env): Promise<Response> {
 const F5_SPACE_URL = "https://louix31-voxora-voice-clone.hf.space";
 
 function f5AuthHeaders(env: Env): HeadersInit {
-  return env.HF_TOKEN ? { "X-HF-Authorization": "Bearer " + env.HF_TOKEN } : {};
+  return env.HF_TOKEN ? { "Authorization": "Bearer " + env.HF_TOKEN } : {};
 }
 
 async function uploadToF5Space(file: File, env: Env): Promise<Record<string, unknown>> {
