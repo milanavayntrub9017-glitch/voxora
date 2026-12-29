@@ -26,18 +26,101 @@ function loadEngine(): Promise<ZonosEngineModule> {
   return modulePromise;
 }
 
-function toBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const result = typeof reader.result === "string" ? reader.result : "";
-      const comma = result.indexOf(",");
-      if (comma < 0) reject(new Error("The selected voice recording could not be read."));
-      else resolve(result.slice(comma + 1));
-    };
-    reader.onerror = () => reject(new Error("The selected voice recording could not be read."));
-    reader.readAsDataURL(blob);
+const ZONOS_SAMPLE_RATE = 44100;
+const zonosSessionId = typeof crypto !== "undefined" && "randomUUID" in crypto
+  ? crypto.randomUUID()
+  : "voxora-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+let cachedSpeakerKey = "";
+let cachedSpeakerId = "";
+
+function bytesToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+async function prepareReferenceWav(file: File): Promise<{ base64: string; name: string }> {
+  let decoded: AudioBuffer;
+  try {
+    const decoder = new OfflineAudioContext(1, 1, ZONOS_SAMPLE_RATE);
+    decoded = await decoder.decodeAudioData(await file.arrayBuffer());
+  } catch {
+    throw new Error("ZONOS could not read this voice recording. Please use a WAV, MP3, or M4A audio file.");
+  }
+
+  const length = Math.max(1, Math.ceil(decoded.duration * ZONOS_SAMPLE_RATE));
+  const renderer = new OfflineAudioContext(1, length, ZONOS_SAMPLE_RATE);
+  const source = renderer.createBufferSource();
+  source.buffer = decoded;
+  source.connect(renderer.destination);
+  source.start(0);
+  const rendered = await renderer.startRendering();
+  const mono = rendered.getChannelData(0);
+
+  const buffer = new ArrayBuffer(44 + mono.length * 2);
+  const view = new DataView(buffer);
+  const write = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
+  };
+  write(0, "RIFF");
+  view.setUint32(4, 36 + mono.length * 2, true);
+  write(8, "WAVE");
+  write(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, ZONOS_SAMPLE_RATE, true);
+  view.setUint32(28, ZONOS_SAMPLE_RATE * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  write(36, "data");
+  view.setUint32(40, mono.length * 2, true);
+  for (let i = 0; i < mono.length; i++) {
+    const sample = Math.max(-1, Math.min(1, mono[i]));
+    view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+  }
+
+  const baseName = file.name.replace(/\\.[^.]+$/, "") || "voice-reference";
+  return { base64: bytesToBase64(buffer), name: baseName + ".wav" };
+}
+
+async function getOrCreateSpeaker(
+  engine: ZonosEngineModule,
+  reference: File,
+  onProgress: (message: string) => void
+): Promise<string> {
+  const key = [reference.name, reference.size, reference.lastModified].join(":");
+  if (key === cachedSpeakerKey && cachedSpeakerId) return cachedSpeakerId;
+
+  onProgress("Preparing your voice sample for ZONOS…");
+  const wav = await prepareReferenceWav(reference);
+  onProgress("Creating your ZONOS voice profile…");
+  const response = await engine.localFetch("/v2/speakers", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-TTS-Session-ID": zonosSessionId
+    },
+    body: JSON.stringify({
+      label: "VOXORA voice",
+      speaker_audio_base64: wav.base64,
+      speaker_audio_name: wav.name
+    })
   });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`ZONOS could not prepare your voice (HTTP ${response.status}). ${detail.slice(0, 180)}`.trim());
+  }
+  const speaker = await response.json() as { id?: unknown };
+  if (typeof speaker.id !== "string" || !speaker.id) {
+    throw new Error("ZONOS did not return a usable voice profile.");
+  }
+  cachedSpeakerKey = key;
+  cachedSpeakerId = speaker.id;
+  return speaker.id;
 }
 
 function describeProgress(progress: EngineProgress): string {
@@ -156,22 +239,24 @@ export async function generateZonosSpeech(
       progressListenerRegistered = true;
     }
 
-    stage = "reading and preparing the selected voice sample";
-    onProgress("Preparing your voice sample for ZONOS…");
-    const speakerAudio = await toBase64(reference);
+    stage = "creating or reusing the ZONOS speaker embedding";
+    const speakerId = await getOrCreateSpeaker(engine, reference, onProgress);
 
-    stage = "generating speech through ZONOS localFetch";
-    onProgress("ZONOS is generating the reply in your selected voice…");
+    stage = "generating speech with the saved ZONOS speaker embedding";
+    onProgress("ZONOS is generating the reply with your saved voice profile…");
     const response = await engine.localFetch("/v1/audio/speech", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "X-TTS-Session-ID": zonosSessionId
+      },
       body: JSON.stringify({
         model: "zonos3",
         input: text,
         response_format: "wav",
         language: "en_us",
         speaker_mode: "embedding",
-        speaker_audio_base64: speakerAudio
+        speaker_embedding_id: speakerId
       })
     });
 
