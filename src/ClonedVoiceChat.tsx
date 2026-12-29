@@ -58,7 +58,7 @@ export default function ClonedVoiceChat() {
       const audioBlob = await speechResponse.blob();
       if (!audioBlob.size) throw new Error("The generated voice recording was empty. Please try again.");
       setAudioUrl(URL.createObjectURL(audioBlob));
-      const completedMessages: ChatMessage[] = [...nextMessages, { role: "assistant", content: chatData.reply }].slice(-12);
+      const completedMessages: ChatMessage[] = [...nextMessages, { role: "assistant" as const, content: chatData.reply }].slice(-12);
       setMessages(completedMessages);
       setNotice("Your AI reply is ready in the selected voice.");
     } catch (error) {
