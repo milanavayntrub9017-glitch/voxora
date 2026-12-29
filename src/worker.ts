@@ -142,15 +142,21 @@ async function handleChatAnalysis(request: Request, env: Env): Promise<Response>
     const extracted: string[] = [];
     for (let i = 0; i < screenshots.length; i++) {
       const shot = screenshots[i];
-      const vision = await env.AI.run("@cf/moondream/moondream3.1-9B-A2B", {
-        task: "query",
-        image: shot.image,
-        question: "This is a screenshot of a private text-message conversation. Perform OCR, not a general image description. Carefully read every visible message bubble from top to bottom. Copy the exact words, punctuation, emojis and line breaks. Label each message by the visible sender name or left/right position when the name is unknown. Include timestamps and dates if visible. If a word is uncertain, write [unclear] only for that word; do not replace the whole conversation with a statement that it is unreadable. Ignore app controls and focus on message text. Return a plain-text transcript only.",
-        reasoning: false,
-        temperature: 0.1,
-        max_tokens: 4096
+      const vision = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
+        messages: [{
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "You are performing OCR on a screenshot of a text-message conversation. Read the actual text in the message bubbles, not the app interface. Transcribe every visible message from top to bottom in exact order. Preserve exact spelling, punctuation, emojis and line breaks. Identify the sender using visible names or LEFT/RIGHT when names are not shown. Include visible timestamps. Do not summarize, infer, or invent anything. For only an unreadable word use [unclear]. If the screenshot contains readable messages, you must transcribe them rather than claiming the image is unreadable. Output only the transcript."
+            },
+            { type: "image_url", image_url: { url: shot.image } }
+          ]
+        }],
+        max_completion_tokens: 4096,
+        temperature: 0.1
       });
-      const transcript = typeof vision?.answer === "string" ? vision.answer.trim() : extractText(vision);
+      const transcript = extractText(vision?.choices?.[0]?.message?.content) || extractText(vision?.response) || extractText(vision);
       const usefulTranscript = transcript && !/cannot (?:read|transcribe)|unable to (?:read|transcribe)|not (?:clear|readable)|unreadable/i.test(transcript)
         ? transcript
         : "";
