@@ -4,7 +4,7 @@ import "./ai-phone-call.css";
 import { generateZonosSpeech } from "./zonos";
 import { deleteVoiceProfile, listVoiceProfiles, loadVoiceProfile, saveVoiceProfile, type SavedVoiceProfile } from "./voiceProfiles";
 
-type Message = { role: "user" | "assistant"; content: string; translatedContent?: string };
+type Message = { role: "user" | "assistant"; content: string; translatedContent?: string; translatedLanguage?: string };
 type CallContext = {
   callerName?: string; yourName?: string; aboutYou?: string; aboutCaller?: string;
   dynamics?: string; topic?: string; language?: string; opening?: string;
@@ -392,7 +392,7 @@ export default function AIPhoneCall() {
     const clean = raw.trim().slice(0, 2000);
     if (!clean || !activeRef.current || (!profile && !zonosReference) || !consent || busyRef.current) return;
     stopMicrophone();
-    const next = [...messagesRef.current, { role: "user" as const, content: clean, ...(translatedContent ? { translatedContent } : {}) }].slice(-12);
+    const next = [...messagesRef.current, { role: "user" as const, content: clean, ...(translatedContent ? { translatedContent, translatedLanguage: translationLanguage } : {}) }].slice(-12);
     messagesRef.current = next;
     setMessages(next);
     setMessage("");
@@ -531,7 +531,7 @@ export default function AIPhoneCall() {
           durationSeconds: elapsed,
           translationEnabled,
           translationLanguage: translationEnabled ? translationLanguage : "",
-          transcript: finalMessages.map((item) => (item.role === "user" ? "YOU: " : "VOXORA: ") + item.content + (item.translatedContent ? "\nTRANSLATION (" + translationLanguage + "): " + item.translatedContent : "")).join("\n\n"),
+          transcript: finalMessages.map((item) => (item.role === "user" ? "YOU: " : "VOXORA: ") + item.content + (item.translatedContent ? "\nTRANSLATION (" + (item.translatedLanguage || translationLanguage) + "): " + item.translatedContent : "")).join("\n\n"),
           messages: finalMessages
         });
         localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 10)));
@@ -611,7 +611,7 @@ export default function AIPhoneCall() {
           {messages.length ? messages.map((item, index) => (
             <div className={item.role === "user" ? "ai-call-message user" : "ai-call-message"} key={index}>
               <strong>{item.role === "user" ? "YOU" : "VOXORA"}</strong><p>{item.content}</p>
-              {item.translatedContent && <div className="ai-call-translation-result"><span>TRANSLATED · {translationLanguage.toUpperCase()}</span><p>{item.translatedContent}</p></div>}
+              {item.translatedContent && <div className="ai-call-translation-result"><span>TRANSLATED · {(item.translatedLanguage || translationLanguage).toUpperCase()}</span><p>{item.translatedContent}</p></div>}
             </div>
           )) : <div className="ai-call-empty">Your conversation will appear here after you begin.</div>}
         </div>
