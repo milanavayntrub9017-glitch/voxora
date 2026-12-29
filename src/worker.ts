@@ -319,7 +319,8 @@ async function callF5Space(apiName: string, data: unknown[], env: Env, sessionHa
   );
   eventsUrl.searchParams.set("session_hash", sessionHash);
   const eventsResponse = await fetch(eventsUrl.toString(), {
-    headers: { Accept: "text/event-stream", ...f5AuthHeaders(env) }
+    headers: { Accept: "text/event-stream", ...f5AuthHeaders(env) },
+    signal: AbortSignal.timeout(180000)
   });
   if (!eventsResponse.ok) {
     throw new Error("The F5-TTS Space could not return the " + apiName + " result (HTTP " + eventsResponse.status + ").");
