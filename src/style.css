@@ -80,3 +80,23 @@
 .conversation-starters>span{width:100%;font-size:9px;letter-spacing:.14em;color:#807990;font-weight:700;margin-bottom:2px}
 .conversation-starters button{padding:7px 9px;border:1px solid rgba(255,255,255,.09);border-radius:999px;background:rgba(255,255,255,.025);color:#aaa2bd;font:inherit;font-size:10px;cursor:pointer}
 @media(max-width:600px){.reply-actions button{min-height:36px}.conversation-starters{gap:6px}.conversation-starters button{font-size:9px;padding:8px 9px}}
+
+
+/* VOXORA 2.3 local conversation workspace */
+.conversation-library{margin:0 0 18px;padding:14px;border:1px solid rgba(255,255,255,.085);border-radius:14px;background:rgba(8,7,17,.34)}
+.conversation-library-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.conversation-library-heading>div{display:grid;gap:3px}
+.conversation-library-heading span{font-size:9px;letter-spacing:.15em;color:#8c80a9;font-weight:700}
+.conversation-library-heading strong{font-size:13px;color:#eee8fa;font-weight:600}
+.conversation-library-heading>button{display:flex;align-items:center;gap:6px;padding:8px 11px;border:1px solid rgba(173,145,255,.25);border-radius:9px;background:rgba(137,104,255,.12);color:#d8caff;font:inherit;font-size:10px;cursor:pointer}
+.conversation-list{display:grid;gap:6px;max-height:190px;overflow:auto}
+.conversation-item{display:flex;align-items:center;gap:5px;padding:3px;border:1px solid transparent;border-radius:9px;background:rgba(255,255,255,.025)}
+.conversation-item.is-current{border-color:rgba(173,145,255,.28);background:rgba(137,104,255,.09)}
+.conversation-open{flex:1;min-width:0;display:grid;gap:3px;padding:7px 8px;text-align:left;border:0;background:transparent;color:#dcd4e9;cursor:pointer}
+.conversation-open span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.conversation-open small{color:#827991;font-size:9px}
+.conversation-delete{display:grid;place-items:center;width:30px;height:30px;border:0;border-radius:7px;background:transparent;color:#857b96;cursor:pointer}
+.conversation-delete:hover{background:rgba(255,90,120,.1);color:#ff9eaf}
+.conversation-empty{margin:8px 0;color:#8e859e;font-size:10px;line-height:1.5}
+.conversation-limit{display:block;margin-top:9px;color:#776e87;font-size:9px}
+@media(max-width:600px){.conversation-library{padding:12px}.conversation-list{max-height:160px}}
