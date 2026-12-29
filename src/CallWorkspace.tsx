@@ -13,6 +13,8 @@ type CallSetup = {
   customDynamics: string;
   topic: string;
   briefing?: string;
+  personalityStyle?: string;
+  speakingStyle?: string;
   callerProfileId?: string;
   language: string;
   opening: string;
@@ -27,7 +29,7 @@ const CALLER_PROFILE_KEY = "voxora-caller-profiles";
 const emptySetup = (): CallSetup => ({
   id: "", title: "", yourName: "", aboutYou: "", callerName: "", aboutCaller: "",
   dynamics: "Friendship", customDynamics: "", topic: "", language: "English",
-  opening: "Natural and friendly", updatedAt: Date.now()
+  opening: "Natural and friendly", personalityStyle: "Natural and authentic", speakingStyle: "", updatedAt: Date.now()
 });
 
 
@@ -63,7 +65,8 @@ export default function CallWorkspace() {
       localStorage.setItem("voxora-active-call-context", JSON.stringify({
         callerProfileId: id, callerName: profile.callerName, aboutCaller: profile.aboutCaller,
         dynamics: profile.dynamics === "Custom" ? profile.customDynamics : profile.dynamics,
-        language: profile.language, opening: profile.opening, updatedAt: Date.now()
+        language: profile.language, opening: profile.opening,
+        personalityStyle: setup.personalityStyle || "Natural and authentic", speakingStyle: setup.speakingStyle || "", updatedAt: Date.now()
       }));
       window.dispatchEvent(new Event("voxora-call-context-updated"));
       setCallerProfiles(next); setSelectedCallerProfileId(id);
@@ -156,7 +159,9 @@ export default function CallWorkspace() {
             dynamics: setup.dynamics === "Custom" ? setup.customDynamics : setup.dynamics,
             topic: setup.topic,
             language: setup.language,
-            opening: setup.opening
+            opening: setup.opening,
+            personalityStyle: setup.personalityStyle || "Natural and authentic",
+            speakingStyle: setup.speakingStyle || ""
           }
         })
       });
@@ -174,6 +179,8 @@ export default function CallWorkspace() {
           topic: setup.topic,
           language: setup.language,
           opening: setup.opening,
+          personalityStyle: setup.personalityStyle || "Natural and authentic",
+          speakingStyle: setup.speakingStyle || "",
           briefing: data.analysis,
           updatedAt: Date.now()
         }));
@@ -209,6 +216,8 @@ export default function CallWorkspace() {
         topic: item.topic,
         language: item.language,
         opening: item.opening,
+        personalityStyle: item.personalityStyle || "Natural and authentic",
+        speakingStyle: item.speakingStyle || "",
         briefing: item.briefing || "",
         updatedAt: Date.now()
       }));
@@ -221,7 +230,7 @@ export default function CallWorkspace() {
   }
 
   function openSetup(item: CallSetup) {
-    setSetup(item);
+    setSetup({ ...item, personalityStyle: item.personalityStyle || "Natural and authentic", speakingStyle: item.speakingStyle || "" });
     setSelectedCallerProfileId(item.callerProfileId || "");
     setImages([]);
     setAnalysis(item.briefing || "");
@@ -307,6 +316,19 @@ export default function CallWorkspace() {
           {setup.dynamics === "Custom" && <label className="call-field">Describe the dynamics
             <textarea value={setup.customDynamics} onChange={(e) => update("customDynamics", e.target.value)} placeholder="Describe the relationship, tone, boundaries and how you want the conversation to flow…" maxLength={1200} rows={3} />
           </label>}
+
+          <div className="call-personality-tools">
+            <div className="call-card-heading"><div><span className="call-step">YOUR VOICE & PERSONALITY</span><h3>How should VOXORA express you?</h3></div><Sparkles size={18} /></div>
+            <label className="call-field">Personality
+              <select value={setup.personalityStyle || "Natural and authentic"} onChange={(e) => update("personalityStyle", e.target.value)}>
+                <option>Natural and authentic</option><option>Warm and expressive</option><option>Playful and witty</option><option>Calm and thoughtful</option><option>Confident and direct</option><option>Professional and polished</option>
+              </select>
+            </label>
+            <label className="call-field">Your speaking habits and preferences
+              <textarea value={setup.speakingStyle || ""} onChange={(e) => update("speakingStyle", e.target.value)} placeholder="For example: I speak casually, keep replies short, use humour naturally, avoid big grammar, and sometimes use Nigerian Pidgin." maxLength={1200} rows={4} />
+            </label>
+            <small className="call-local-note">These preferences guide VOXORA's wording and tone. They are saved with this call setup on this device; they do not change your voice clone.</small>
+          </div>
 
           <div className="call-caller-profile-tools">
             <label className="call-field">Reusable caller profiles
