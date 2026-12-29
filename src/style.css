@@ -155,3 +155,17 @@
 .call-safety-card p{margin:0}
 @media(max-width:800px){.call-workspace-grid{grid-template-columns:1fr}.call-sidebar{grid-template-columns:1fr 1fr}.call-safety-card{grid-column:1/-1}}
 @media(max-width:560px){.call-workspace{padding-top:72px;padding-bottom:75px}.call-setup-card,.call-next-card,.call-saved-card{padding:17px}.call-two-columns{grid-template-columns:1fr;gap:0}.call-sidebar{grid-template-columns:1fr}.call-safety-card{grid-column:auto}.call-workspace-heading h2{font-size:43px}.call-image-preview{width:calc(33.333% - 7px)}}
+
+
+/* Phase 2: screenshot intelligence */
+.call-analysis-result{margin-top:20px;padding:20px;border:1px solid rgba(154,120,255,.28);border-radius:18px;background:linear-gradient(145deg,rgba(154,120,255,.09),rgba(17,16,29,.96))}
+.call-analysis-result .call-card-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.call-analysis-result .call-card-heading h3{margin:5px 0 0;font-size:19px}
+.call-analysis-text{white-space:pre-wrap;overflow-wrap:anywhere;color:#e9e5f5;font-size:14px;line-height:1.8}
+.call-analysis-result .call-quiet-button{margin-top:16px}
+.call-save-button:disabled{opacity:.55;cursor:not-allowed}
+.call-spin{animation:call-spin 1s linear infinite}
+@keyframes call-spin{to{transform:rotate(360deg)}}
+.call-upload-area .call-save-button{width:100%;justify-content:center;margin-top:14px}
+.call-local-note{line-height:1.55}
+@media(max-width:600px){.call-analysis-result{padding:15px}.call-analysis-text{font-size:13px;line-height:1.7}}
