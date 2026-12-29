@@ -170,6 +170,7 @@ export async function generateZonosSpeech(
         input: text,
         response_format: "wav",
         language: "en_us",
+        speaker_mode: "embedding",
         speaker_audio_base64: speakerAudio
       })
     });
