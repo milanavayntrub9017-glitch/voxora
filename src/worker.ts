@@ -107,22 +107,29 @@ async function handleChatAnalysis(request: Request, env: Env): Promise<Response>
 
   let body: {
     screenshots?: unknown;
+    transcripts?: unknown;
     context?: { yourName?: unknown; callerName?: unknown; aboutYou?: unknown; aboutCaller?: unknown; dynamics?: unknown; topic?: unknown; language?: unknown; opening?: unknown };
   };
   try { body = await request.json() as typeof body; }
   catch { return json({ error: "The request body must be valid JSON." }, 400); }
 
-  if (!Array.isArray(body.screenshots) || body.screenshots.length < 1 || body.screenshots.length > 5) {
-    return json({ error: "Choose between 1 and 5 screenshots." }, 400);
-  }
+  const suppliedTranscripts = Array.isArray(body.transcripts) ? body.transcripts : null;
   const screenshots: Array<{ name: string; image: string }> = [];
-  for (const entry of body.screenshots) {
-    if (!entry || typeof entry !== "object") return json({ error: "A screenshot is invalid." }, 400);
-    const item = entry as Record<string, unknown>;
-    if (typeof item.image !== "string" || !/^data:image\/(jpeg|png|webp);base64,/i.test(item.image) || item.image.length > 4_500_000) {
-      return json({ error: "A screenshot is too large or uses an unsupported image format. Try a smaller image." }, 413);
+  if (suppliedTranscripts) {
+    if (suppliedTranscripts.length < 1 || suppliedTranscripts.length > 5) return json({ error: "Send text from 1 to 5 screenshots." }, 400);
+    for (const entry of suppliedTranscripts) {
+      if (!entry || typeof entry !== "object") return json({ error: "A screenshot transcript is invalid." }, 400);
+      const item = entry as Record<string, unknown>;
+      if (typeof item.text !== "string" || item.text.length > 12000) return json({ error: "A screenshot transcript is too long or invalid." }, 400);
     }
-    screenshots.push({ name: typeof item.name === "string" ? item.name.slice(0, 100) : "Screenshot", image: item.image });
+  } else {
+    if (!Array.isArray(body.screenshots) || body.screenshots.length < 1 || body.screenshots.length > 5) return json({ error: "Choose between 1 and 5 screenshots." }, 400);
+    for (const entry of body.screenshots) {
+      if (!entry || typeof entry !== "object") return json({ error: "A screenshot is invalid." }, 400);
+      const item = entry as Record<string, unknown>;
+      if (typeof item.image !== "string" || !/^data:image\/(jpeg|png|webp);base64,/i.test(item.image) || item.image.length > 4500000) return json({ error: "A screenshot is too large or uses an unsupported image format. Try a smaller image." }, 413);
+      screenshots.push({ name: typeof item.name === "string" ? item.name.slice(0, 100) : "Screenshot", image: item.image });
+    }
   }
 
   const safe = (value: unknown, max = 1200) => typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -139,33 +146,30 @@ async function handleChatAnalysis(request: Request, env: Env): Promise<Response>
   ].join("\n");
 
   try {
-    // Analyse screenshots independently but concurrently. This avoids asking
-    // the vision model to separate multiple chat images in one response.
-    const extracted = await Promise.all(screenshots.map(async (shot, index) => {
-      const vision = await env.AI!.run("@cf/google/gemma-4-26b-a4b-it", {
-        messages: [{
-          role: "user",
-          content: [
-            {
-              type: "text",
-              text: "Read this screenshot of a messaging conversation. Perform literal OCR. Transcribe every readable message bubble from top to bottom. Preserve the exact words, spelling, punctuation, emojis and line breaks. Label each sender by the visible contact name, or LEFT/RIGHT if no name is visible. Include timestamps only when visible. Ignore navigation bars and other app controls. Do not summarize or guess. If one word cannot be read, write [unclear] for that word only. Return the transcript only."
-            },
-            { type: "image_url", image_url: { url: shot.image, detail: "high" } }
-          ]
-        }],
-        max_completion_tokens: 1800,
-        temperature: 0.1
+    let extracted: string[];
+    if (suppliedTranscripts) {
+      extracted = suppliedTranscripts.map((entry, index) => {
+        const item = entry as Record<string, unknown>;
+        const name = typeof item.name === "string" ? item.name.slice(0, 100) : "Screenshot";
+        const text = typeof item.text === "string" ? item.text.trim() : "";
+        return "SCREENSHOT " + (index + 1) + " (" + name + ")\n" + (text || "NO TEXT DETECTED");
       });
-      const raw = vision?.choices?.[0]?.message?.content ?? vision?.response ?? vision;
-      const transcript = extractText(raw);
-      const useful = transcript && !/cannot (?:read|transcribe)|unable to (?:read|transcribe)|not (?:clear|readable)|unreadable/i.test(transcript)
-        ? transcript
-        : "";
-      return "SCREENSHOT " + (index + 1) + " (" + shot.name + ")\\n" +
-        (useful || "NO RELIABLE TRANSCRIPTION: The vision model returned no reliable message text. Do not infer or invent the conversation.");
-    }));
+    } else {
+      extracted = await Promise.all(screenshots.map(async (shot, index) => {
+        const vision = await env.AI!.run("@cf/google/gemma-4-26b-a4b-it", {
+          messages: [{ role: "user", content: [
+            { type: "text", text: "Transcribe every visible message bubble in this messaging screenshot from top to bottom. Preserve exact wording, punctuation and emojis. Label senders where visible. Do not summarize or guess. Return transcript only." },
+            { type: "image_url", image_url: { url: shot.image, detail: "high" } }
+          ] }],
+          max_completion_tokens: 1800,
+          temperature: 0.1
+        });
+        const transcript = extractText(vision?.choices?.[0]?.message?.content) || extractText(vision?.response) || extractText(vision);
+        return "SCREENSHOT " + (index + 1) + " (" + shot.name + ")\n" + (transcript || "NO RELIABLE TRANSCRIPTION");
+      }));
+    }
 
-    if (extracted.every((item) => item.includes("NO RELIABLE TRANSCRIPTION"))) {
+    if (extracted.every((item) => item.includes("NO RELIABLE TRANSCRIPTION") || item.includes("NO TEXT DETECTED"))) {
       return json({ error: "VOXORA could not read the message text clearly. Please upload a sharper screenshot or crop the chat bubbles so the text is larger. No conversation details were guessed." }, 422);
     }
 
@@ -186,7 +190,7 @@ async function handleChatAnalysis(request: Request, env: Env): Promise<Response>
     });
     const analysis = extractText(synthesis?.choices?.[0]?.message?.content) || extractText(synthesis?.response);
     if (!analysis) return json({ error: "VOXORA could not prepare the conversation briefing. Please try again." }, 502);
-    return json({ analysis, screenshotsRead: screenshots.length });
+    return json({ analysis, screenshotsRead: suppliedTranscripts ? suppliedTranscripts.length : screenshots.length });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     console.error("VOXORA screenshot analysis failed:", detail);
