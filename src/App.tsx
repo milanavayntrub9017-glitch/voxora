@@ -68,7 +68,7 @@ function VoicePlayground() {
       const data = await response.json() as { reply?: string; error?: string };
       if (!response.ok || !data.reply) throw new Error(data.error || "The AI service is not ready yet.");
       setReply(data.reply);
-      setHistory([...nextHistory, { role: "assistant", content: data.reply }].slice(-12));
+      setHistory([...nextHistory, { role: "assistant" as const, content: data.reply }].slice(-12));
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to reach VOXORA right now.";
       setReply("I couldn't reach the AI service. Please try again in a moment.");
