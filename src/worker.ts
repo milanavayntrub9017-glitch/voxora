@@ -21,6 +21,7 @@ type AiBinding = {
 
 type Env = {
   AI?: AiBinding;
+  HF_TOKEN?: string;
   ASSETS: { fetch(request: Request): Promise<Response> };
 };
 
@@ -252,7 +253,7 @@ async function handleLiveCoach(request: Request, env: Env): Promise<Response> {
   const transcript = body.transcript.trim().slice(-8000);
   const chatRequest = new Request(request.url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...f5AuthHeaders(env) },
     body: JSON.stringify({
       messages: [{
         role: "user",
@@ -271,10 +272,18 @@ async function handleLiveCoach(request: Request, env: Env): Promise<Response> {
 
 const F5_SPACE_URL = "https://louix31-voxora-voice-clone.hf.space";
 
-async function uploadToF5Space(file: File): Promise<Record<string, unknown>> {
+function f5AuthHeaders(env: Env): HeadersInit {
+  return env.HF_TOKEN ? { "X-HF-Authorization": "Bearer " + env.HF_TOKEN } : {};
+}
+
+async function uploadToF5Space(file: File, env: Env): Promise<Record<string, unknown>> {
   const form = new FormData();
   form.append("files", file, file.name);
-  const response = await fetch(F5_SPACE_URL + "/gradio_api/upload", { method: "POST", body: form });
+  const response = await fetch(F5_SPACE_URL + "/gradio_api/upload", {
+    method: "POST",
+    headers: f5AuthHeaders(env),
+    body: form
+  });
   if (!response.ok) {
     if (response.status === 401 || response.status === 403) {
       throw new Error("The Hugging Face Space requires authentication for uploads. We need to configure its access before this feature can run.");
@@ -288,7 +297,7 @@ async function uploadToF5Space(file: File): Promise<Record<string, unknown>> {
   return { path: paths[0], meta: { _type: "gradio.FileData" } };
 }
 
-async function callF5Space(apiName: string, data: unknown[]): Promise<unknown> {
+async function callF5Space(apiName: string, data: unknown[], env: Env): Promise<unknown> {
   const response = await fetch(F5_SPACE_URL + "/gradio_api/call/v2/" + apiName, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -304,7 +313,7 @@ async function callF5Space(apiName: string, data: unknown[]): Promise<unknown> {
 
   const eventsResponse = await fetch(
     F5_SPACE_URL + "/gradio_api/call/" + apiName + "/" + encodeURIComponent(result.event_id),
-    { headers: { Accept: "text/event-stream" } }
+    { headers: { Accept: "text/event-stream", ...f5AuthHeaders(env) } }
   );
   if (!eventsResponse.ok) {
     throw new Error("The F5-TTS Space could not return the " + apiName + " result (HTTP " + eventsResponse.status + ").");
@@ -323,7 +332,7 @@ async function callF5Space(apiName: string, data: unknown[]): Promise<unknown> {
   throw new Error("The F5-TTS Space did not finish processing. Please try again.");
 }
 
-async function fetchF5Output(result: unknown, filename: string, fallbackType: string): Promise<Response> {
+async function fetchF5Output(result: unknown, filename: string, fallbackType: string, env: Env): Promise<Response> {
   const output = Array.isArray(result) ? result[0] : result;
   const item = output && typeof output === "object" ? output as Record<string, unknown> : null;
   const outputUrl = typeof output === "string" ? output : item?.url;
@@ -331,7 +340,7 @@ async function fetchF5Output(result: unknown, filename: string, fallbackType: st
     throw new Error("F5-TTS finished, but did not provide a downloadable file.");
   }
   const fileUrl = new URL(outputUrl, F5_SPACE_URL).toString();
-  const fileResponse = await fetch(fileUrl);
+  const fileResponse = await fetch(fileUrl, { headers: f5AuthHeaders(env) });
   if (!fileResponse.ok || !fileResponse.body) {
     throw new Error("F5-TTS created a file, but VOXORA could not retrieve it.");
   }
@@ -347,7 +356,7 @@ async function fetchF5Output(result: unknown, filename: string, fallbackType: st
   });
 }
 
-async function handleVoiceProfile(request: Request): Promise<Response> {
+async function handleVoiceProfile(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") return json({ error: "Use POST to create a voice profile." }, 405);
   try {
     const form = await request.formData();
@@ -359,9 +368,10 @@ async function handleVoiceProfile(request: Request): Promise<Response> {
     if (typeof transcript !== "string" || !transcript.trim() || transcript.length > 3000) return json({ error: "Enter the exact words spoken in the reference video." }, 400);
     if (!consent) return json({ error: "Confirm that you are the speaker or have the speaker's explicit permission." }, 400);
 
-    const fileData = await uploadToF5Space(video);
-    const result = await callF5Space("create_voice_profile", [fileData, transcript.trim(), true]);
-    return await fetchF5Output(result, "voxora-voice-profile.zip", "application/zip");
+    if (!env.HF_TOKEN) return json({ error: "VOXORA needs its Hugging Face READ token configured in Cloudflare before it can access this private voice Space." }, 503);
+    const fileData = await uploadToF5Space(video, env);
+    const result = await callF5Space("create_voice_profile", [fileData, transcript.trim(), true], env);
+    return await fetchF5Output(result, "voxora-voice-profile.zip", "application/zip", env);
   } catch (error) {
     const detail = error instanceof Error ? error.message : "Unknown processing error.";
     console.error("VOXORA F5-TTS profile creation failed:", detail);
@@ -369,7 +379,7 @@ async function handleVoiceProfile(request: Request): Promise<Response> {
   }
 }
 
-async function handleGenerateSpeech(request: Request): Promise<Response> {
+async function handleGenerateSpeech(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") return json({ error: "Use POST to generate speech." }, 405);
   try {
     const form = await request.formData();
@@ -382,9 +392,10 @@ async function handleGenerateSpeech(request: Request): Promise<Response> {
     if (typeof text !== "string" || !text.trim() || text.length > 3000) return json({ error: "Enter the text you want the voice to speak (up to 3,000 characters)." }, 400);
     if (!Number.isFinite(speedValue) || speedValue < 0.75 || speedValue > 1.25) return json({ error: "Choose a speech speed between 0.75× and 1.25×." }, 400);
 
-    const fileData = await uploadToF5Space(profile);
-    const result = await callF5Space("generate_speech", [text.trim(), fileData, speedValue]);
-    return await fetchF5Output(result, "voxora-generated-speech.wav", "audio/wav");
+    if (!env.HF_TOKEN) return json({ error: "VOXORA needs its Hugging Face READ token configured in Cloudflare before it can access this private voice Space." }, 503);
+    const fileData = await uploadToF5Space(profile, env);
+    const result = await callF5Space("generate_speech", [text.trim(), fileData, speedValue], env);
+    return await fetchF5Output(result, "voxora-generated-speech.wav", "audio/wav", env);
   } catch (error) {
     const detail = error instanceof Error ? error.message : "Unknown processing error.";
     console.error("VOXORA F5-TTS speech generation failed:", detail);
@@ -399,8 +410,8 @@ export default {
     if (url.pathname === "/api/transcribe") return handleAudioTranscription(request, env);
     if (url.pathname === "/api/live-coach") return handleLiveCoach(request, env);
     if (url.pathname === "/api/analyze-chat") return handleChatAnalysis(request, env);
-    if (url.pathname === "/api/voice-profile") return handleVoiceProfile(request);
-    if (url.pathname === "/api/generate-speech") return handleGenerateSpeech(request);
+    if (url.pathname === "/api/voice-profile") return handleVoiceProfile(request, env);
+    if (url.pathname === "/api/generate-speech") return handleGenerateSpeech(request, env);
     return env.ASSETS.fetch(request);
   }
 };
