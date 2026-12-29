@@ -42,7 +42,7 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
     return json({ error: "Use POST to send a chat message." }, 405);
   }
 
-  let body: { messages?: unknown };
+  let body: { messages?: unknown; personality?: unknown };
   try {
     body = await request.json() as { messages?: unknown };
   } catch {
@@ -77,17 +77,27 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
     return json({ error: "The VOXORA AI binding has not been enabled in Cloudflare yet." }, 503);
   }
 
+  const styles: Record<string, string> = {
+    friendly: "Be warm, friendly, and natural, like a thoughtful conversation partner.",
+    professional: "Be professional, precise, and organised while remaining approachable.",
+    funny: "Be playful and witty when appropriate, but never force jokes or sacrifice clarity.",
+    calm: "Be calm, gentle, patient, and reassuring without sounding overly sentimental."
+  };
+  const selectedStyle = typeof body.personality === "string" && styles[body.personality]
+    ? styles[body.personality]
+    : styles.friendly;
+
   try {
     const result = await env.AI.run("@cf/zai-org/glm-4.7-flash", {
       messages: [
         {
           role: "system",
-          content: "You are VOXORA, a warm, thoughtful, capable voice conversation assistant. Speak naturally and clearly. Keep most answers concise unless the user asks for detail. Ask a helpful follow-up when appropriate. Do not claim to have taken actions you cannot take."
+          content: "You are VOXORA, a capable voice conversation assistant. " + selectedStyle + " Speak naturally and clearly. Prefer concise, direct answers that sound good when read aloud. Avoid unnecessary introductions and repetition. Ask a helpful follow-up only when it genuinely helps. Do not claim to have taken actions you cannot take."
         },
         ...messages
       ],
-      max_tokens: 700,
-      temperature: 0.7
+      max_tokens: 520,
+      temperature: 0.65
     });
 
     const messageContent = result?.choices?.[0]?.message?.content;
