@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createWorker } from "tesseract.js";
 import { ImagePlus, Save, Trash2, Users, Phone, ShieldCheck, X, Sparkles, LoaderCircle } from "lucide-react";
 
 type CallSetup = {
@@ -25,36 +26,7 @@ const emptySetup = (): CallSetup => ({
   opening: "Natural and friendly", updatedAt: Date.now()
 });
 
-function imageToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const objectUrl = URL.createObjectURL(file);
-    const image = new Image();
-    image.onload = () => {
-      const maxSide = 2048;
-      const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(image.width * scale));
-      canvas.height = Math.max(1, Math.round(image.height * scale));
-      const context = canvas.getContext("2d");
-      if (!context) {
-        URL.revokeObjectURL(objectUrl);
-        reject(new Error("This browser could not prepare the screenshot."));
-        return;
-      }
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(objectUrl);
-      const data = canvas.toDataURL("image/jpeg", 0.9);
-      if (data.length > 4_400_000) {
-        reject(new Error("A screenshot is still too large after compression. Please crop it and try again."));
-      } else resolve(data);
-    };
-    image.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error("One screenshot could not be opened. Try saving it as JPG or PNG."));
-    };
-    image.src = objectUrl;
-  });
-}
+
 
 export default function CallWorkspace() {
   const [setup, setSetup] = useState<CallSetup>(emptySetup);
@@ -105,16 +77,27 @@ export default function CallWorkspace() {
     setAnalysis("");
     setNotice("Preparing screenshots securely in your browser…");
     try {
-      const screenshots = await Promise.all(images.map(async (image) => ({
-        name: image.name,
-        image: await imageToDataUrl(image.file)
-      })));
-      setNotice("VOXORA is reading the screenshots and preparing your call briefing…");
+      setNotice("VOXORA is extracting the message text on your device…");
+      const worker = await createWorker("eng");
+      const transcripts: Array<{ name: string; text: string }> = [];
+      try {
+        for (let index = 0; index < images.length; index++) {
+          setNotice("Reading screenshot " + (index + 1) + " of " + images.length + " on your device…");
+          const result = await worker.recognize(images[index].file);
+          transcripts.push({ name: images[index].name, text: result.data.text.trim() });
+        }
+      } finally {
+        await worker.terminate();
+      }
+      if (!transcripts.some((item) => item.text.length >= 8)) {
+        throw new Error("VOXORA could not detect readable text in these screenshots. Try cropping the message bubbles or use iPhone Live Text to copy the messages.");
+      }
+      setNotice("Text extracted. VOXORA is preparing your call briefing…");
       const response = await fetch("/api/analyze-chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          screenshots,
+          transcripts,
           context: {
             yourName: setup.yourName,
             callerName: setup.callerName,
@@ -253,7 +236,7 @@ export default function CallWorkspace() {
                 <small>{image.name}</small>
               </div>)}
             </div>}
-            <p className="call-local-note">Screenshots are analysed only after you press the button. They are sent securely to VOXORA's Cloudflare AI service for this request and are not saved to your account or browser storage.</p>
+            <p className="call-local-note">Screenshot text is extracted on your device. Only the extracted text is sent to VOXORA's AI service to prepare the briefing; the screenshot images are not uploaded.</p>
             <button type="button" className="call-save-button" onClick={() => void analyseScreenshots()} disabled={!images.length || analyzing}>
               {analyzing ? <LoaderCircle size={16} className="call-spin" /> : <Sparkles size={16} />}
               {analyzing ? "Analysing screenshots…" : "Understand chat & prepare replies"}
