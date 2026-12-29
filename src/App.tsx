@@ -44,9 +44,28 @@ type SpeechWindow = Window & {
 function VoicePlayground() {
   const [input, setInput] = useState("");
   const [reply, setReply] = useState("Hi! I’m VOXORA. Send a message or use the microphone to start talking.");
-  const [history, setHistory] = useState<Array<{ role: "user" | "assistant"; content: string }>>(() => {
+  type ChatMessage = { role: "user" | "assistant"; content: string };
+  type SavedConversation = { id: string; title: string; messages: ChatMessage[]; updatedAt: number };
+  const [savedConversations, setSavedConversations] = useState<SavedConversation[]>(() => {
     try {
       if (localStorage.getItem("voxora-save-history") === "false") return [];
+      const parsed = JSON.parse(localStorage.getItem("voxora-conversations") || "[]");
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter((chat) => chat && typeof chat.id === "string" &&
+        Array.isArray(chat.messages)).slice(0, 20);
+    } catch { return []; }
+  });
+  const [activeConversationId, setActiveConversationId] = useState(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem("voxora-conversations") || "[]");
+      return Array.isArray(parsed) && typeof parsed[0]?.id === "string" ? parsed[0].id : "main";
+    } catch { return "main"; }
+  });
+  const [history, setHistory] = useState<ChatMessage[]>(() => {
+    try {
+      if (localStorage.getItem("voxora-save-history") === "false") return [];
+      const chats = JSON.parse(localStorage.getItem("voxora-conversations") || "[]");
+      if (Array.isArray(chats) && chats.length && Array.isArray(chats[0].messages)) return chats[0].messages.slice(-12);
       const saved = localStorage.getItem("voxora-chat-history");
       const parsed = saved ? JSON.parse(saved) : [];
       return Array.isArray(parsed) ? parsed.filter((item) =>
@@ -89,12 +108,71 @@ function VoicePlayground() {
       if (remember) {
         localStorage.setItem("voxora-save-history", "true");
         localStorage.setItem("voxora-chat-history", JSON.stringify(history));
+        setSavedConversations((current) => {
+          const existing = current.find((chat) => chat.id === activeConversationId);
+          const firstUser = history.find((item) => item.role === "user")?.content || "";
+          const title = firstUser ? firstUser.slice(0, 42) + (firstUser.length > 42 ? "…" : "") : "New conversation";
+          const updated: SavedConversation = {
+            id: activeConversationId, title, messages: history.slice(-12),
+            updatedAt: Date.now()
+          };
+          return [updated, ...current.filter((chat) => chat.id !== activeConversationId)]
+            .slice(0, 20);
+        });
       } else {
         localStorage.setItem("voxora-save-history", "false");
         localStorage.removeItem("voxora-chat-history");
+        localStorage.removeItem("voxora-conversations");
+        setSavedConversations([]);
       }
     } catch { setNotice("This browser could not update conversation storage on this device."); }
-  }, [history, remember]);
+  }, [history, remember, activeConversationId]);
+
+  useEffect(() => {
+    try {
+      if (remember) localStorage.setItem("voxora-conversations", JSON.stringify(savedConversations));
+    } catch { setNotice("Storage is full. Consider clearing older conversations."); }
+  }, [savedConversations, remember]);
+
+  function startNewConversation() {
+    if (loadingRef.current) return;
+    stopSpeaking();
+    if (listenTimerRef.current !== null) window.clearTimeout(listenTimerRef.current);
+    listenTimerRef.current = null;
+    if (liveModeRef.current) toggleLiveMode();
+    const id = `chat-${Date.now()}`;
+    setActiveConversationId(id);
+    setHistory([]);
+    setReply("A fresh conversation. What would you like to talk about?");
+    setInput("");
+    setNotice("Started a new conversation.");
+  }
+
+  function openConversation(chat: SavedConversation) {
+    if (loadingRef.current || chat.id === activeConversationId) return;
+    stopSpeaking();
+    if (liveModeRef.current) toggleLiveMode();
+    setActiveConversationId(chat.id);
+    setHistory(chat.messages.slice(-12));
+    setReply(chat.messages.filter((item) => item.role === "assistant").at(-1)?.content ||
+      "Pick up where you left off. What would you like to discuss?");
+    setInput("");
+    setNotice("Conversation opened.");
+  }
+
+  function deleteConversation(id: string) {
+    const remaining = savedConversations.filter((chat) => chat.id !== id);
+    setSavedConversations(remaining);
+    if (id === activeConversationId) {
+      const next = remaining[0];
+      if (next) openConversation(next);
+      else {
+        setActiveConversationId(`chat-${Date.now()}`);
+        setHistory([]);
+        setReply("Your conversation was deleted. Start a fresh one.");
+      }
+    }
+  }
 
   useEffect(() => {
     if (!("speechSynthesis" in window)) return;
@@ -308,10 +386,12 @@ function VoicePlayground() {
     setLiveMode(false);
     liveModeRef.current = false;
     setHistory([]);
+    setSavedConversations([]);
+    setActiveConversationId(`chat-${Date.now()}`);
     setReply("Hi! I’m VOXORA. Send a message or use the microphone to start talking.");
     setInput("");
     setNotice("This conversation has been cleared from this browser.");
-    try { localStorage.removeItem("voxora-chat-history"); } catch { /* storage may be unavailable */ }
+    try { localStorage.removeItem("voxora-chat-history"); localStorage.removeItem("voxora-conversations"); } catch { /* storage may be unavailable */ }
   }
 
   return (
@@ -325,6 +405,25 @@ function VoicePlayground() {
         <div className="playground-top"><span><i className="live-dot" /> VOXORA AI</span><small>{loading ? "THINKING" : liveMode ? "LIVE VOICE" : "VOICE CHAT"}</small></div>
         <div className={listening ? "demo-orb is-listening" : "demo-orb"}><AudioWaveform size={34} /></div>
         <p className="demo-status">{listening ? "Listening… speak now" : speaking ? "Speaking…" : loading ? "VOXORA is thinking…" : liveMode ? "Live voice is ready" : "Your conversation starts here"}</p>
+        <div className="conversation-library">
+          <div className="conversation-library-heading">
+            <div><span>YOUR SPACE</span><strong>Conversations</strong></div>
+            <button type="button" onClick={startNewConversation} disabled={loading}><Sparkles size={14} /> New chat</button>
+          </div>
+          {remember && savedConversations.length > 0 ? (
+            <div className="conversation-list">
+              {savedConversations.map((chat) => (
+                <div className={chat.id === activeConversationId ? "conversation-item is-current" : "conversation-item"} key={chat.id}>
+                  <button type="button" className="conversation-open" onClick={() => openConversation(chat)} disabled={loading}>
+                    <span>{chat.title}</span><small>{chat.messages.length} messages</small>
+                  </button>
+                  <button type="button" className="conversation-delete" onClick={() => deleteConversation(chat.id)} aria-label={`Delete ${chat.title}`} disabled={loading}><X size={14} /></button>
+                </div>
+              ))}
+            </div>
+          ) : <p className="conversation-empty">{remember ? "Your saved conversations will appear here." : "Turn on local saving to keep a conversation list on this device."}</p>}
+          <small className="conversation-limit">Up to 20 conversations · stored only on this device</small>
+        </div>
         <div className="demo-tools">
           <button type="button" className={liveMode ? "demo-tool is-active" : "demo-tool"} onClick={toggleLiveMode} aria-pressed={liveMode}><Mic size={14} /> Live voice {liveMode ? "on" : "off"}</button>
           <button type="button" className={autoSpeak ? "demo-tool is-active" : "demo-tool"} onClick={() => setAutoSpeak(!autoSpeak)} aria-pressed={autoSpeak}><Volume2 size={14} /> Auto-speak {autoSpeak ? "on" : "off"}</button>
