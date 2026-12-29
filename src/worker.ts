@@ -1,0 +1,105 @@
+type ChatMessage = {
+  role: "user" | "assistant";
+  content: string;
+};
+
+type AiBinding = {
+  run: (
+    model: string,
+    input: {
+      messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
+      max_tokens?: number;
+      temperature?: number;
+    }
+  ) => Promise<{ response?: string }>;
+};
+
+type Env = {
+  AI?: AiBinding;
+  ASSETS: {
+    fetch(request: Request): Promise<Response>;
+  };
+};
+
+function json(data: Record<string, string>, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store"
+    }
+  });
+}
+
+async function handleChat(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") {
+    return json({ error: "Use POST to send a chat message." }, 405);
+  }
+
+  let body: { messages?: unknown };
+  try {
+    body = await request.json() as { messages?: unknown };
+  } catch {
+    return json({ error: "The request body must be valid JSON." }, 400);
+  }
+
+  if (!Array.isArray(body.messages) || body.messages.length === 0 || body.messages.length > 12) {
+    return json({ error: "Send between 1 and 12 conversation messages." }, 400);
+  }
+
+  const messages: ChatMessage[] = [];
+  for (const item of body.messages) {
+    if (!item || typeof item !== "object") {
+      return json({ error: "One of the messages is invalid." }, 400);
+    }
+    const candidate = item as Record<string, unknown>;
+    if (
+      (candidate.role !== "user" && candidate.role !== "assistant") ||
+      typeof candidate.content !== "string" ||
+      candidate.content.trim().length === 0 ||
+      candidate.content.length > 2000
+    ) {
+      return json({ error: "One of the messages is invalid or too long." }, 400);
+    }
+    messages.push({
+      role: candidate.role,
+      content: candidate.content.trim()
+    });
+  }
+
+  if (!env.AI) {
+    return json({ error: "The VOXORA AI binding has not been enabled in Cloudflare yet." }, 503);
+  }
+
+  try {
+    const result = await env.AI.run("@cf/zai-org/glm-4.7-flash", {
+      messages: [
+        {
+          role: "system",
+          content: "You are VOXORA, a warm, thoughtful, capable voice conversation assistant. Speak naturally and clearly. Keep most answers concise unless the user asks for detail. Ask a helpful follow-up when appropriate. Do not claim to have taken actions you cannot take."
+        },
+        ...messages
+      ],
+      max_tokens: 700,
+      temperature: 0.7
+    });
+
+    const reply = result?.response?.trim();
+    if (!reply) {
+      return json({ error: "The AI model returned an empty response. Please try again." }, 502);
+    }
+    return json({ reply });
+  } catch {
+    return json({ error: "VOXORA could not process that message. Please try again." }, 500);
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/chat") {
+      return handleChat(request, env);
+    }
+    return env.ASSETS.fetch(request);
+  }
+};
