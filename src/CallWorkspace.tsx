@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { ImagePlus, Save, Trash2, Users, Phone, ShieldCheck, X } from "lucide-react";
 
 type CallSetup = {
@@ -43,15 +43,6 @@ export default function CallWorkspace() {
   });
   const [images, setImages] = useState<Array<{ name: string; url: string; size: number }>>([]);
   const [notice, setNotice] = useState("");
-
-  useEffect(() => {
-    return () => images.forEach((image) => URL.revokeObjectURL(image.url));
-  }, [images]);
-
-  const dynamicsText = useMemo(() =>
-    setup.dynamics === "Custom" ? setup.customDynamics : setup.dynamics,
-    [setup.dynamics, setup.customDynamics]
-  );
 
   function update<K extends keyof CallSetup>(key: K, value: CallSetup[K]) {
     setSetup((current) => ({ ...current, [key]: value }));
@@ -185,7 +176,7 @@ export default function CallWorkspace() {
             {images.length > 0 && <div className="call-image-previews">
               {images.map((image, index) => <div className="call-image-preview" key={image.url}>
                 <img src={image.url} alt={image.name} />
-                <button type="button" onClick={() => setImages((current) => current.filter((_, i) => i !== index))} aria-label="Remove screenshot"><X size={14} /></button>
+                <button type="button" onClick={() => { URL.revokeObjectURL(image.url); setImages((current) => current.filter((_, i) => i !== index)); }} aria-label="Remove screenshot"><X size={14} /></button>
                 <small>{image.name}</small>
               </div>)}
             </div>}
