@@ -139,24 +139,31 @@ async function handleChatAnalysis(request: Request, env: Env): Promise<Response>
   ].join("\n");
 
   try {
-    // Send all selected screenshots in one vision request instead of waiting
-    // for a separate model round-trip for each image.
-    const visionContent: Array<Record<string, unknown>> = [{
-      type: "text",
-      text: "You are performing OCR on screenshots of a text-message conversation. For EACH image, transcribe every visible message from top to bottom in exact order. Start each image section with its screenshot number and filename. Preserve exact spelling, punctuation, emojis and line breaks. Identify senders using visible names or LEFT/RIGHT when names are not shown. Include visible timestamps. Ignore app interface text unless it helps identify a sender. Do not summarize, infer, or invent anything. Mark only unreadable words as [unclear]. If messages are readable, transcribe them. Output only the transcripts."
-    }];
-    screenshots.forEach((shot, index) => {
-      visionContent.push({ type: "text", text: "IMAGE " + (index + 1) + ": " + shot.name });
-      visionContent.push({ type: "image_url", image_url: { url: shot.image } });
-    });
-
-    const vision = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
-      messages: [{ role: "user", content: visionContent }],
-      max_completion_tokens: 1800,
-      temperature: 0.1
-    });
-    const transcript = extractText(vision?.choices?.[0]?.message?.content) || extractText(vision?.response) || extractText(vision);
-    const extracted = [transcript || "NO RELIABLE TRANSCRIPTION: The image model returned no readable message text. Do not infer or invent the conversation."];
+    // Analyse screenshots independently but concurrently. This avoids asking
+    // the vision model to separate multiple chat images in one response.
+    const extracted = await Promise.all(screenshots.map(async (shot, index) => {
+      const vision = await env.AI!.run("@cf/google/gemma-4-26b-a4b-it", {
+        messages: [{
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "Read this screenshot of a messaging conversation. Perform literal OCR. Transcribe every readable message bubble from top to bottom. Preserve the exact words, spelling, punctuation, emojis and line breaks. Label each sender by the visible contact name, or LEFT/RIGHT if no name is visible. Include timestamps only when visible. Ignore navigation bars and other app controls. Do not summarize or guess. If one word cannot be read, write [unclear] for that word only. Return the transcript only."
+            },
+            { type: "image_url", image_url: { url: shot.image, detail: "high" } }
+          ]
+        }],
+        max_completion_tokens: 1800,
+        temperature: 0.1
+      });
+      const raw = vision?.choices?.[0]?.message?.content ?? vision?.response ?? vision;
+      const transcript = extractText(raw);
+      const useful = transcript && !/cannot (?:read|transcribe)|unable to (?:read|transcribe)|not (?:clear|readable)|unreadable/i.test(transcript)
+        ? transcript
+        : "";
+      return "SCREENSHOT " + (index + 1) + " (" + shot.name + ")\\n" +
+        (useful || "NO RELIABLE TRANSCRIPTION: The vision model returned no reliable message text. Do not infer or invent the conversation.");
+    }));
 
     if (extracted.every((item) => item.includes("NO RELIABLE TRANSCRIPTION"))) {
       return json({ error: "VOXORA could not read the message text clearly. Please upload a sharper screenshot or crop the chat bubbles so the text is larger. No conversation details were guessed." }, 422);
