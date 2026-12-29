@@ -60,6 +60,7 @@ export default function AIPhoneCall() {
   const [speaking, setSpeaking] = useState(false);
   const [deviceVoiceActive, setDeviceVoiceActive] = useState(false);
   const [deviceVoiceText, setDeviceVoiceText] = useState("");
+  const [zonosOpen, setZonosOpen] = useState(false);
   const [autoListen, setAutoListen] = useState(true);
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState("");
@@ -276,8 +277,8 @@ export default function AIPhoneCall() {
   }
 
   function openZonosStudio() {
-    window.open("https://zyphra.com/zonos3-mini/localplayground/lite?api=web", "_blank", "noopener,noreferrer");
-    setNotice("ZONOS opened in a new tab. Paste the copied reply and select your permitted reference voice there.");
+    setZonosOpen(true);
+    setNotice("ZONOS is opening inside VOXORA. Copy the reply, then paste it into the embedded studio and select your permitted voice sample.");
   }
 
   async function sendMessage(raw = message) {
@@ -467,7 +468,21 @@ export default function AIPhoneCall() {
             <strong>Try ZONOS voice cloning</strong>
             <small>Use your browser-based ZONOS studio as a temporary manual handoff. Copy this reply, open ZONOS, then paste the text and choose your permitted voice sample. This is not yet an automatic VOXORA connection.</small>
             <button type="button" onClick={() => void copyReplyForZonos()}><Copy size={14} /> Copy reply for ZONOS</button>
-            <button type="button" onClick={openZonosStudio}><ExternalLink size={14} /> Open ZONOS cloning studio</button>
+            <button type="button" onClick={openZonosStudio}><ExternalLink size={14} /> {zonosOpen ? "ZONOS studio is open below" : "Open ZONOS inside VOXORA"}</button>
+            {zonosOpen && <div className="ai-call-zonos-embed">
+              <div className="ai-call-zonos-embed-head">
+                <span>ZONOS3-Mini · Browser voice studio</span>
+                <button type="button" onClick={() => setZonosOpen(false)}>Close studio</button>
+              </div>
+              <iframe
+                title="ZONOS3-Mini browser voice cloning studio"
+                src="https://zyphra.com/zonos3-mini/localplayground/lite?api=web"
+                allow="microphone; autoplay; clipboard-read; clipboard-write"
+                referrerPolicy="strict-origin-when-cross-origin"
+                loading="lazy"
+              />
+              <small>The studio runs on Zyphra's website inside this panel. Paste your copied reply and generate speech there. VOXORA cannot yet retrieve the generated WAV automatically from this embedded page. If the panel is blocked by the browser, <a href="https://zyphra.com/zonos3-mini/localplayground/lite?api=web" target="_blank" rel="noreferrer">open ZONOS in a new tab</a>.</small>
+            </div>}
           </div>
         </div>}
         {active && <div className="ai-call-options">
