@@ -42,6 +42,28 @@ type SpeechWindow = Window & {
   webkitSpeechRecognition?: new () => SpeechRecognitionLike;
 };
 
+type ActiveCallContext = {
+  callerName: string;
+  yourName: string;
+  aboutYou: string;
+  aboutCaller: string;
+  dynamics: string;
+  topic: string;
+  language: string;
+  opening: string;
+  briefing: string;
+  updatedAt: number;
+};
+
+function readActiveCallContext(): ActiveCallContext | null {
+  try {
+    const value = JSON.parse(localStorage.getItem("voxora-active-call-context") || "null");
+    return value && typeof value.briefing === "string" && value.briefing.trim()
+      ? value as ActiveCallContext
+      : null;
+  } catch { return null; }
+}
+
 function VoicePlayground() {
   const [input, setInput] = useState("");
   const [reply, setReply] = useState("Hi! I’m VOXORA. Send a message or use the microphone to start talking.");
@@ -88,6 +110,20 @@ function VoicePlayground() {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [voiceName, setVoiceName] = useState("");
   const [personality, setPersonality] = useState("friendly");
+  const [activeCallContext, setActiveCallContext] = useState<ActiveCallContext | null>(readActiveCallContext);
+
+  useEffect(() => {
+    const syncCallContext = () => setActiveCallContext(readActiveCallContext());
+    window.addEventListener("voxora-call-context-updated", syncCallContext);
+    return () => window.removeEventListener("voxora-call-context-updated", syncCallContext);
+  }, []);
+
+  function clearActiveCallContext() {
+    try { localStorage.removeItem("voxora-active-call-context"); } catch { /* storage may be unavailable */ }
+    setActiveCallContext(null);
+    setNotice("Caller briefing disconnected from voice chat.");
+    window.dispatchEvent(new Event("voxora-call-context-updated"));
+  }
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const liveModeRef = useRef(false);
   const loadingRef = useRef(false);
@@ -281,7 +317,7 @@ function VoicePlayground() {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: context, personality })
+        body: JSON.stringify({ messages: context, personality, callContext: activeCallContext })
       });
       const data = await response.json() as { reply?: string; error?: string };
       if (!response.ok || !data.reply) throw new Error(data.error || "The AI service is not ready yet.");
@@ -313,7 +349,7 @@ function VoicePlayground() {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: nextHistory, personality })
+        body: JSON.stringify({ messages: nextHistory, personality, callContext: activeCallContext })
       });
       const data = await response.json() as { reply?: string; error?: string };
       if (!response.ok || !data.reply) throw new Error(data.error || "The AI service is not ready yet.");
@@ -431,6 +467,13 @@ function VoicePlayground() {
           <button type="button" className={autoSpeak ? "demo-tool is-active" : "demo-tool"} onClick={() => setAutoSpeak(!autoSpeak)} aria-pressed={autoSpeak}><Volume2 size={14} /> Auto-speak {autoSpeak ? "on" : "off"}</button>
           <button type="button" className="demo-tool" onClick={clearConversation} disabled={loading}>Clear chat</button>
         </div>
+        {activeCallContext && (
+          <div className="active-call-context">
+            <div><span>CALL BRIEFING ACTIVE</span><strong>{activeCallContext.callerName || "Saved caller"} · {activeCallContext.dynamics || "Conversation context"}</strong>
+              <small>{activeCallContext.topic || "Using the saved conversation briefing"}</small></div>
+            <button type="button" onClick={clearActiveCallContext}>Disconnect</button>
+          </div>
+        )}
         <label className="voice-picker">Conversation style
           <select value={personality} onChange={(event) => setPersonality(event.target.value)}>
             <option value="friendly">Friendly · warm and natural</option>
