@@ -56,7 +56,17 @@ export default function CallWorkspace() {
     const id = selectedCallerProfileId || "caller-" + Date.now();
     const profile: CallerProfile = { id, callerName: setup.callerName.trim(), aboutCaller: setup.aboutCaller, dynamics: setup.dynamics, customDynamics: setup.customDynamics, language: setup.language, opening: setup.opening, updatedAt: Date.now() };
     const next = [profile, ...callerProfiles.filter((item) => item.id !== id)].slice(0, 30);
-    try { localStorage.setItem(CALLER_PROFILE_KEY, JSON.stringify(next)); setCallerProfiles(next); setSelectedCallerProfileId(id); setNotice("Caller profile saved on this device. You can reuse it for future conversations."); }
+    try {
+      localStorage.setItem(CALLER_PROFILE_KEY, JSON.stringify(next));
+      localStorage.setItem("voxora-active-call-context", JSON.stringify({
+        callerProfileId: id, callerName: profile.callerName, aboutCaller: profile.aboutCaller,
+        dynamics: profile.dynamics === "Custom" ? profile.customDynamics : profile.dynamics,
+        language: profile.language, opening: profile.opening, updatedAt: Date.now()
+      }));
+      window.dispatchEvent(new Event("voxora-call-context-updated"));
+      setCallerProfiles(next); setSelectedCallerProfileId(id);
+      setNotice("Caller profile saved on this device. Previous sessions with this caller can now be remembered.");
+    }
     catch { setNotice("Could not save this caller profile. Try shorter notes or clear some browser storage."); }
   }
 
@@ -65,6 +75,14 @@ export default function CallWorkspace() {
     const profile = callerProfiles.find((item) => item.id === id);
     if (!profile) return;
     setSetup((current) => ({ ...current, callerName: profile.callerName, aboutCaller: profile.aboutCaller, dynamics: profile.dynamics, customDynamics: profile.customDynamics, language: profile.language, opening: profile.opening, title: current.title || "Conversation with " + profile.callerName }));
+    try {
+      localStorage.setItem("voxora-active-call-context", JSON.stringify({
+        callerProfileId: id, callerName: profile.callerName, aboutCaller: profile.aboutCaller,
+        dynamics: profile.dynamics === "Custom" ? profile.customDynamics : profile.dynamics,
+        language: profile.language, opening: profile.opening, updatedAt: Date.now()
+      }));
+      window.dispatchEvent(new Event("voxora-call-context-updated"));
+    } catch { /* active context is optional */ }
     setAnalysis("");
     setNotice("Caller profile loaded. Add today's topic to prepare this conversation.");
   }
@@ -145,6 +163,7 @@ export default function CallWorkspace() {
       setAnalysis(data.analysis);
       try {
         localStorage.setItem("voxora-active-call-context", JSON.stringify({
+          callerProfileId: selectedCallerProfileId,
           callerName: setup.callerName,
           yourName: setup.yourName,
           aboutYou: setup.aboutYou,
