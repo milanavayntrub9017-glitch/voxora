@@ -227,7 +227,7 @@ export default function CallWorkspace() {
     setAnalysis(item.briefing || "");
     try {
       localStorage.setItem("voxora-active-call-context", JSON.stringify({
-        callerProfileId: selectedCallerProfileId,
+        callerProfileId: item.callerProfileId || "",
         callerName: item.callerName,
         yourName: item.yourName,
         aboutYou: item.aboutYou,
