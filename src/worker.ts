@@ -253,9 +253,9 @@ async function handleLiveCoach(request: Request, env: Env): Promise<Response> {
     body: JSON.stringify({
       messages: [{
         role: "user",
-        content: "You are assisting discreetly during a live conversation. Here is the most recent transcribed speech (it may include both speakers and transcription errors):\\n\\n" +
+        content: "You are assisting discreetly during a live conversation. Here is the most recent transcribed speech (it may include both speakers and transcription errors):\n\n" +
           transcript +
-          "\\n\\nBased on this speech and my active caller briefing, give me one concise, natural response I could choose to say next. If a question is appropriate, include it. Do not invent facts, assume motives, or speak as though you are me. If the transcript is unclear, say what needs clarification instead of guessing."
+          "\n\nBased on this speech and my active caller briefing, give me one concise, natural response I could choose to say next. If a question is appropriate, include it. Do not invent facts, assume motives, or speak as though you are me. If the transcript is unclear, say what needs clarification instead of guessing."
       }],
       personality: "friendly",
       callContext: body.callContext
