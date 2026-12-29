@@ -130,7 +130,7 @@ export default function AIPhoneCall() {
       if (!blob.size) throw new Error("The generated voice response was empty. Please try again.");
       const url = URL.createObjectURL(blob);
       setAudioUrl(url);
-      setMessages([...next, { role: "assistant", content: data.reply }].slice(-12));
+      setMessages([...next, { role: "assistant" as const, content: data.reply }].slice(-12));
       setNotice("VOXORA has replied. Listen, then tap the microphone to continue.");
       window.setTimeout(() => {
         const player = audioRef.current;
