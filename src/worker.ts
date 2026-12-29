@@ -369,8 +369,25 @@ async function callF5Space(apiName: string, data: unknown[], env: Env, sessionHa
   throw new Error("The F5-TTS Space closed its stream before returning completed audio. Please retry.");
 }
 
+async function callF5SpaceDirect(apiName: string, data: unknown[], env: Env): Promise<unknown> {
+  // This endpoint must be configured with queue=False in the Gradio Space.
+  // Direct JSON responses avoid the short-lived SSE queue session.
+  const response = await fetch(F5_SPACE_URL + "/gradio_api/run/" + apiName, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...f5AuthHeaders(env) },
+    body: JSON.stringify({ data })
+  });
+  if (!response.ok) {
+    const detail = (await response.text()).replace(/\s+/g, " ").slice(0, 220);
+    throw new Error("The F5-TTS Space could not generate speech directly (HTTP " + response.status + ")" + (detail ? ": " + detail : "."));
+  }
+  return await response.json() as unknown;
+}
+
 async function fetchF5Output(result: unknown, filename: string, fallbackType: string, env: Env): Promise<Response> {
-  const output = Array.isArray(result) ? result[0] : result;
+  const envelope = result && typeof result === "object" ? result as Record<string, unknown> : null;
+  const directData = Array.isArray(envelope?.data) ? envelope.data : null;
+  const output = directData ? directData[0] : Array.isArray(result) ? result[0] : result;
   const item = output && typeof output === "object" ? output as Record<string, unknown> : null;
   const outputUrl = typeof output === "string" ? output : item?.url;
   if (typeof outputUrl !== "string" || !outputUrl) {
@@ -434,7 +451,7 @@ async function handleGenerateSpeech(request: Request, env: Env): Promise<Respons
 
     // Use the dedicated stateless endpoint. It validates the uploaded ZIP
     // directly and does not depend on Gradio Radio choices or session state.
-    const result = await callF5Space(
+    const result = await callF5SpaceDirect(
       "voxora_generate_speech",
       [text.trim(), fileData, speedValue, "High", 0.5],
       env
