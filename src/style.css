@@ -56,3 +56,16 @@
 .memory-setting input{width:15px;height:15px;accent-color:#9a78ff}
 .demo-reply button{display:flex;align-items:center;justify-content:center;gap:2px}
 @media(max-width:600px){.demo-tools{flex-wrap:wrap;justify-content:flex-start}.demo-tool{min-height:34px}.voice-picker select{min-height:46px}}
+
+
+/* VOXORA 2.1 conversation presence and voice interruption */
+.demo-orb{position:relative}
+.demo-orb::after{content:"";position:absolute;inset:-9px;border:1px solid rgba(190,164,255,.2);border-radius:50%;animation:voxoraOrbit 4s linear infinite}
+.demo-orb.is-listening::after{border-color:rgba(210,174,255,.55);animation-duration:1.8s}
+.demo-orb.is-speaking{animation:voxoraSpeak .8s ease-in-out infinite alternate}
+@keyframes voxoraOrbit{to{transform:rotate(360deg) scale(1.08)}}
+@keyframes voxoraSpeak{to{transform:scale(1.07);filter:brightness(1.2)}}
+.demo-reply.is-speaking{border-color:rgba(181,153,255,.35);box-shadow:0 0 28px rgba(137,105,255,.09)}
+.interrupt-button{width:100%;margin-top:10px;min-height:43px;display:flex;align-items:center;justify-content:center;gap:9px;border:1px solid rgba(220,156,255,.32);border-radius:11px;background:rgba(180,111,255,.13);color:#eadfff;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.interrupt-button:active{transform:scale(.99);background:rgba(180,111,255,.22)}
+@media(prefers-reduced-motion:reduce){.demo-orb::after,.demo-orb.is-speaking{animation:none}}
