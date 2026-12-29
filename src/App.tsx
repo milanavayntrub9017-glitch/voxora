@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import {
   ArrowDown, ArrowRight, AudioLines, AudioWaveform, Check,
@@ -44,11 +44,31 @@ type SpeechWindow = Window & {
 function VoicePlayground() {
   const [input, setInput] = useState("");
   const [reply, setReply] = useState("Hi! I’m VOXORA. Send a message or use the microphone to start talking.");
-  const [history, setHistory] = useState<Array<{ role: "user" | "assistant"; content: string }>>([]);
+  const [history, setHistory] = useState<Array<{ role: "user" | "assistant"; content: string }>>(() => {
+    try {
+      const saved = localStorage.getItem("voxora-chat-history");
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed.filter((item) =>
+        item && (item.role === "user" || item.role === "assistant") &&
+        typeof item.content === "string"
+      ).slice(-12) : [];
+    } catch {
+      return [];
+    }
+  });
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
+  const [autoSpeak, setAutoSpeak] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("voxora-chat-history", JSON.stringify(history));
+    } catch {
+      setNotice("This browser could not save your conversation on this device.");
+    }
+  }, [history]);
 
   async function sendMessage(message = input) {
     const clean = message.trim().slice(0, 2000);
@@ -101,6 +121,15 @@ function VoicePlayground() {
     recognition.start();
   }
 
+  function clearConversation() {
+    window.speechSynthesis?.cancel();
+    setSpeaking(false);
+    setHistory([]);
+    setReply("Hi! I’m VOXORA. Send a message or use the microphone to start talking.");
+    setInput("");
+    setNotice("This conversation has been cleared from this browser.");
+  }
+
   function speakReply() {
     if (!("speechSynthesis" in window)) {
       setNotice("Spoken playback is not supported in this browser.");
@@ -126,6 +155,12 @@ function VoicePlayground() {
         <div className="playground-top"><span><i className="live-dot" /> VOXORA AI</span><small>{loading ? "THINKING" : "VOICE CHAT"}</small></div>
         <div className={listening ? "demo-orb is-listening" : "demo-orb"}><AudioWaveform size={34} /></div>
         <p className="demo-status">{listening ? "Listening… speak now" : speaking ? "Speaking…" : loading ? "VOXORA is thinking…" : "Your conversation starts here"}</p>
+        <div className="demo-tools">
+          <button type="button" className={autoSpeak ? "demo-tool is-active" : "demo-tool"} onClick={() => setAutoSpeak(!autoSpeak)} aria-pressed={autoSpeak}>
+            <Volume2 size={14} /> Auto-speak {autoSpeak ? "on" : "off"}
+          </button>
+          <button type="button" className="demo-tool" onClick={clearConversation} disabled={loading}>Clear chat</button>
+        </div>
         <div className="demo-reply"><span>VOXORA</span><p>{reply}</p><button type="button" onClick={speakReply} aria-label="Speak reply" disabled={loading}><Volume2 size={17} /></button></div>
         <form className="demo-form" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}>
           <input value={input} onChange={(event) => setInput(event.target.value)} placeholder="Type a message…" aria-label="Type a message" maxLength={2000} disabled={loading} />
@@ -133,7 +168,7 @@ function VoicePlayground() {
           <button type="submit" className="demo-send" aria-label="Send message" disabled={loading || !input.trim()}><ArrowRight size={18} /></button>
         </form>
         {notice && <small className="demo-note">{notice}</small>}
-        <small className="demo-disclaimer">AI replies require the VOXORA Cloudflare AI service to be enabled. Voice input and playback use browser features.</small>
+        <small className="demo-disclaimer">Recent messages are saved only in this browser on this device. Clear chat removes them here. Voice input and playback depend on browser support.</small>
       </div>
     </section>
   );
