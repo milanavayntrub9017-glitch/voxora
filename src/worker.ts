@@ -4,20 +4,29 @@ type ChatMessage = {
   content: string;
 };
 
+type AiResult = {
+  response?: unknown;
+  choices?: Array<{
+    finish_reason?: string;
+    message?: {
+      content?: unknown;
+    };
+  }>;
+};
+
 type AiBinding = {
   run: (
     model: string,
     input: {
       messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
-      max_tokens?: number;
+      max_completion_tokens?: number;
       temperature?: number;
+      chat_template_kwargs?: {
+        enable_thinking?: boolean;
+        clear_thinking?: boolean;
+      };
     }
-  ) => Promise<{
-    response?: string;
-    choices?: Array<{
-      message?: { content?: string | Array<{ type?: string; text?: string }> };
-    }>;
-  }>;
+  ) => Promise<AiResult>;
 };
 
 type Env = {
@@ -37,6 +46,34 @@ function json(data: Record<string, string>, status = 200): Response {
   });
 }
 
+function extractText(value: unknown): string {
+  if (typeof value === "string") return value.trim();
+
+  if (Array.isArray(value)) {
+    return value
+      .map((part) => {
+        if (typeof part === "string") return part;
+        if (part && typeof part === "object" && "text" in part) {
+          const text = (part as { text?: unknown }).text;
+          return typeof text === "string" ? text : "";
+        }
+        return "";
+      })
+      .join("")
+      .trim();
+  }
+
+  if (value && typeof value === "object") {
+    const item = value as Record<string, unknown>;
+    for (const key of ["text", "content", "response", "output_text"]) {
+      const extracted = extractText(item[key]);
+      if (extracted) return extracted;
+    }
+  }
+
+  return "";
+}
+
 async function handleChat(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") {
     return json({ error: "Use POST to send a chat message." }, 405);
@@ -44,7 +81,7 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
 
   let body: { messages?: unknown; personality?: unknown };
   try {
-    body = await request.json() as { messages?: unknown };
+    body = await request.json() as { messages?: unknown; personality?: unknown };
   } catch {
     return json({ error: "The request body must be valid JSON." }, 400);
   }
@@ -92,23 +129,29 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
       messages: [
         {
           role: "system",
-          content: "You are VOXORA, a capable voice conversation assistant. " + selectedStyle + " Speak naturally and clearly. Prefer concise, direct answers that sound good when read aloud. Avoid unnecessary introductions and repetition. Ask a helpful follow-up only when it genuinely helps. Do not claim to have taken actions you cannot take."
+          content: "You are VOXORA, a capable voice conversation assistant. " + selectedStyle + " Speak naturally and clearly. Prefer concise, direct answers that sound good when read aloud. Return a normal user-facing answer, not analysis or internal reasoning. Avoid unnecessary introductions and repetition. Ask a helpful follow-up only when it genuinely helps. Do not claim to have taken actions you cannot take."
         },
         ...messages
       ],
-      max_tokens: 520,
-      temperature: 0.65
+      max_completion_tokens: 520,
+      temperature: 0.65,
+      chat_template_kwargs: {
+        enable_thinking: false,
+        clear_thinking: true
+      }
     });
 
-    const messageContent = result?.choices?.[0]?.message?.content;
-    const choiceText = Array.isArray(messageContent)
-      ? messageContent.map((part) => part.text ?? "").join("")
-      : messageContent;
-    const reply = (result?.response ?? choiceText ?? "").trim();
+    const reply = extractText(result?.choices?.[0]?.message?.content)
+      || extractText(result?.response);
+
     if (!reply) {
-      console.error("VOXORA model returned an unexpected response shape:", JSON.stringify(result).slice(0, 1200));
-      return json({ error: "The AI model returned no readable text. Please try again." }, 502);
+      const finishReason = result?.choices?.[0]?.finish_reason ?? "unknown";
+      console.error("VOXORA model returned no text. Finish reason:", finishReason);
+      return json({
+        error: "The AI model did not return a final text answer. Please try again."
+      }, 502);
     }
+
     return json({ reply });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
