@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AudioWaveform, Mic, MicOff, Phone, PhoneOff, Send, ShieldCheck, Volume2, LoaderCircle } from "lucide-react";
+import { AudioWaveform, Mic, Phone, PhoneOff, Send, ShieldCheck, Volume2, LoaderCircle, Headphones, Square } from "lucide-react";
 import "./ai-phone-call.css";
 
 type Message = { role: "user" | "assistant"; content: string };
@@ -22,6 +22,7 @@ type RecognitionWindow = Window & {
 
 const CONTEXT_KEY = "voxora-active-call-context";
 const HISTORY_KEY = "voxora-ai-call-history";
+const MAX_TURN_MS = 6500;
 
 function getContext(): CallContext | null {
   try {
@@ -30,12 +31,35 @@ function getContext(): CallContext | null {
   } catch { return null; }
 }
 
+function formatDuration(seconds: number) {
+  const minutes = Math.floor(seconds / 60).toString().padStart(2, "0");
+  const remainder = (seconds % 60).toString().padStart(2, "0");
+  return minutes + ":" + remainder;
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const comma = result.indexOf(",");
+      if (comma < 0) reject(new Error("The microphone recording could not be read."));
+      else resolve(result.slice(comma + 1));
+    };
+    reader.onerror = () => reject(new Error("The microphone recording could not be read."));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export default function AIPhoneCall() {
   const [profile, setProfile] = useState<File | null>(null);
   const [consent, setConsent] = useState(false);
   const [active, setActive] = useState(false);
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [autoListen, setAutoListen] = useState(true);
+  const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [notice, setNotice] = useState("");
@@ -43,7 +67,13 @@ export default function AIPhoneCall() {
   const [context, setContext] = useState<CallContext | null>(getContext);
   const recognitionRef = useRef<Recognition | null>(null);
   const activeRef = useRef(false);
+  const autoListenRef = useRef(true);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const captureTimerRef = useRef<number | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const messagesRef = useRef<Message[]>([]);
+  const busyRef = useRef(false);
 
   useEffect(() => {
     const sync = () => setContext(getContext());
@@ -52,52 +82,156 @@ export default function AIPhoneCall() {
   }, []);
 
   useEffect(() => {
+    if (!active) return;
+    const timer = window.setInterval(() => setElapsed((value) => value + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+
+  useEffect(() => {
+    autoListenRef.current = autoListen;
+  }, [autoListen]);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
+
+  useEffect(() => {
     return () => {
-      try { recognitionRef.current?.stop(); } catch { /* no active microphone */ }
+      try { recognitionRef.current?.stop(); } catch { /* no active recognition */ }
+      if (captureTimerRef.current !== null) window.clearTimeout(captureTimerRef.current);
+      try { recorderRef.current?.stop(); } catch { /* recorder already stopped */ }
+      streamRef.current?.getTracks().forEach((track) => track.stop());
       if (audioUrl) URL.revokeObjectURL(audioUrl);
     };
   }, [audioUrl]);
 
-  function startListening() {
-    if (!activeRef.current || busy) return;
-    const SpeechRecognition = (window as RecognitionWindow).SpeechRecognition ||
-      (window as RecognitionWindow).webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setNotice("Voice input is not available in this browser. You can type your message below.");
+  function stopMicrophone() {
+    if (captureTimerRef.current !== null) {
+      window.clearTimeout(captureTimerRef.current);
+      captureTimerRef.current = null;
+    }
+    try { recognitionRef.current?.stop(); } catch { /* no active recognition */ }
+    try {
+      if (recorderRef.current && recorderRef.current.state !== "inactive") recorderRef.current.stop();
+    } catch { /* recorder already stopped */ }
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    setListening(false);
+  }
+
+  async function transcribeRecording(blob: Blob) {
+    if (!blob.size || !activeRef.current) return;
+    if (blob.size > 4 * 1024 * 1024) {
+      setNotice("That recording was too large. Please try a shorter turn.");
       return;
     }
     try {
-      const recognition = new SpeechRecognition();
-      recognitionRef.current = recognition;
-      recognition.lang = "en-NG";
-      recognition.interimResults = false;
-      recognition.onresult = (event) => {
-        const spoken = event.results[0]?.[0]?.transcript?.trim() || "";
+      setNotice("VOXORA is listening to your words…");
+      const audio = await blobToBase64(blob);
+      const response = await fetch("/api/transcribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ audio, mimeType: blob.type || "audio/webm" })
+      });
+      const data = await response.json() as { text?: string; error?: string };
+      if (!response.ok) throw new Error(data.error || "Voice transcription is unavailable.");
+      const spoken = (data.text || "").trim();
+      if (spoken && activeRef.current) {
+        await sendMessage(spoken);
+      } else if (activeRef.current && autoListenRef.current) {
+        setNotice("I didn't catch that. Listening again…");
+        window.setTimeout(() => startListening(), 700);
+      } else {
+        setNotice("No clear speech was detected. Tap Speak to try again.");
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Voice transcription failed. You can type instead.");
+    }
+  }
+
+  async function startListening() {
+    if (!activeRef.current || busyRef.current || listening) return;
+    if (audioRef.current && !audioRef.current.paused) {
+      audioRef.current.pause();
+      setSpeaking(false);
+      setNotice("Voice response interrupted. Listening to you…");
+    }
+    const SpeechRecognition = (window as RecognitionWindow).SpeechRecognition ||
+      (window as RecognitionWindow).webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      try {
+        const recognition = new SpeechRecognition();
+        recognitionRef.current = recognition;
+        recognition.lang = "en-NG";
+        recognition.interimResults = false;
+        recognition.onresult = (event) => {
+          const spoken = event.results[0]?.[0]?.transcript?.trim() || "";
+          setListening(false);
+          if (spoken) void sendMessage(spoken);
+        };
+        recognition.onerror = () => {
+          setListening(false);
+          setNotice("Microphone input stopped. Check permission or use the recording option.");
+        };
+        recognition.onend = () => setListening(false);
+        setListening(true);
+        setNotice("Listening. Speak naturally…");
+        recognition.start();
+        return;
+      } catch { /* try MediaRecorder below */ }
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setNotice("This browser does not support microphone recording. You can type your message below.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!activeRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      streamRef.current = stream;
+      const preferred = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find((type) => MediaRecorder.isTypeSupported(type));
+      const recorder = preferred ? new MediaRecorder(stream, { mimeType: preferred }) : new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      const chunks: BlobPart[] = [];
+      recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+      recorder.onerror = () => {
         setListening(false);
-        if (spoken) void sendMessage(spoken);
+        setNotice("The microphone recording stopped unexpectedly. Please try again.");
       };
-      recognition.onerror = () => {
-        setListening(false);
-        setNotice("Microphone input stopped. Check browser microphone permission or type your message.");
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+        const recording = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        void transcribeRecording(recording);
       };
-      recognition.onend = () => setListening(false);
+      recorder.start();
       setListening(true);
-      setNotice("Listening. Speak naturally, then VOXORA will respond.");
-      recognition.start();
+      setNotice("Listening for up to 6 seconds. Speak now…");
+      captureTimerRef.current = window.setTimeout(() => {
+        captureTimerRef.current = null;
+        if (recorder.state !== "inactive") recorder.stop();
+      }, MAX_TURN_MS);
     } catch {
       setListening(false);
-      setNotice("The microphone could not start. Check permission and try again.");
+      setNotice("Microphone access was blocked. Allow microphone access in Safari settings or type your message.");
     }
   }
 
   async function sendMessage(raw = message) {
     const clean = raw.trim().slice(0, 2000);
-    if (!clean || !activeRef.current || !profile || !consent || busy) return;
-    try { recognitionRef.current?.stop(); } catch { /* no active microphone */ }
-    setListening(false);
-    const next = [...messages, { role: "user" as const, content: clean }].slice(-12);
+    if (!clean || !activeRef.current || !profile || !consent || busyRef.current) return;
+    stopMicrophone();
+    const next = [...messagesRef.current, { role: "user" as const, content: clean }].slice(-12);
+    messagesRef.current = next;
     setMessages(next);
     setMessage("");
+    busyRef.current = true;
     setBusy(true);
     setNotice("VOXORA is thinking…");
     if (audioUrl) URL.revokeObjectURL(audioUrl);
@@ -130,16 +264,35 @@ export default function AIPhoneCall() {
       if (!blob.size) throw new Error("The generated voice response was empty. Please try again.");
       const url = URL.createObjectURL(blob);
       setAudioUrl(url);
-      setMessages([...next, { role: "assistant" as const, content: data.reply }].slice(-12));
-      setNotice("VOXORA has replied. Listen, then tap the microphone to continue.");
-      window.setTimeout(() => {
-        const player = audioRef.current;
-        if (player) void player.play().catch(() => setNotice("Your reply is ready. Tap Play to hear it."));
-      }, 100);
+      const updated = [...next, { role: "assistant" as const, content: data.reply }].slice(-12);
+      messagesRef.current = updated;
+      setMessages(updated);
+      setNotice("VOXORA is speaking. You can interrupt at any time.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "The call response could not be completed.");
     } finally {
+      busyRef.current = false;
       setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!audioUrl || !active) return;
+    const player = audioRef.current;
+    if (!player) return;
+    void player.play().then(() => setSpeaking(true)).catch(() => {
+      setSpeaking(false);
+      setNotice("Your reply is ready. Tap Play to hear it.");
+    });
+  }, [audioUrl, active]);
+
+  function handleAudioEnded() {
+    setSpeaking(false);
+    if (activeRef.current && autoListenRef.current) {
+      setNotice("VOXORA finished speaking. Listening for your reply…");
+      window.setTimeout(() => startListening(), 350);
+    } else if (activeRef.current) {
+      setNotice("VOXORA has finished. Tap Speak when you're ready.");
     }
   }
 
@@ -150,18 +303,22 @@ export default function AIPhoneCall() {
     }
     activeRef.current = true;
     setActive(true);
+    setElapsed(0);
+    messagesRef.current = [];
     setMessages([]);
-    setNotice("Session started. Tap the microphone or type your first message.");
+    setNotice("Session started. Tap Speak or type your first message.");
   }
 
   function endCall() {
     activeRef.current = false;
     setActive(false);
-    try { recognitionRef.current?.stop(); } catch { /* no active microphone */ }
-    setListening(false);
+    stopMicrophone();
+    if (audioRef.current) audioRef.current.pause();
+    setSpeaking(false);
     if (audioUrl) URL.revokeObjectURL(audioUrl);
     setAudioUrl("");
-    if (messages.length) {
+    const finalMessages = messagesRef.current;
+    if (finalMessages.length) {
       try {
         const previous = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
         const history = Array.isArray(previous) ? previous : [];
@@ -169,30 +326,38 @@ export default function AIPhoneCall() {
           id: "call-" + Date.now(),
           caller: context?.callerName || "VOXORA",
           date: new Date().toISOString(),
-          messages
+          durationSeconds: elapsed,
+          messages: finalMessages
         });
         localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 10)));
-      } catch { /* call history is optional if local storage is unavailable */ }
+      } catch { /* local history is optional */ }
     }
-    setNotice(messages.length ? "Session ended. This conversation was saved on this device." : "Session ended.");
+    setNotice(finalMessages.length ? "Session ended. This conversation was saved on this device." : "Session ended.");
+  }
+
+  function interruptAndListen() {
+    if (audioRef.current) audioRef.current.pause();
+    setSpeaking(false);
+    setNotice("You interrupted VOXORA. Your turn…");
+    window.setTimeout(() => startListening(), 150);
   }
 
   return (
     <section className="ai-call-section section-wrap" id="ai-call">
       <div className="ai-call-heading">
-        <span className="eyebrow">VOXORA · CALL EXPERIENCE · FIRST BUILD</span>
+        <span className="eyebrow">VOXORA · AI VOICE SESSION</span>
         <h2>Your AI call.<br /><span>Your chosen voice.</span></h2>
-        <p>Start a voice conversation with VOXORA. Speak or type, and hear its replies in the voice profile you are authorised to use.</p>
+        <p>Speak naturally, hear VOXORA reply, and continue hands-free when automatic listening is enabled.</p>
       </div>
       <div className="ai-call-panel">
         <div className="ai-call-topline">
           <span><i className={active ? "ai-call-dot active" : "ai-call-dot"} /> {active ? "SESSION IN PROGRESS" : "READY TO CONNECT"}</span>
-          <small>{context?.callerName ? "CALLER · " + context.callerName : "NEW VOICE SESSION"}</small>
+          <small>{active ? formatDuration(elapsed) : context?.callerName ? "CALLER · " + context.callerName : "NEW VOICE SESSION"}</small>
         </div>
-        <div className={listening ? "ai-call-orb listening" : busy ? "ai-call-orb thinking" : "ai-call-orb"}>
-          {busy ? <LoaderCircle size={34} className="ai-call-spin" /> : <AudioWaveform size={36} />}
+        <div className={listening ? "ai-call-orb listening" : busy || speaking ? "ai-call-orb thinking" : "ai-call-orb"}>
+          {busy ? <LoaderCircle size={34} className="ai-call-spin" /> : speaking ? <Volume2 size={36} /> : <AudioWaveform size={36} />}
         </div>
-        <div className="ai-call-status">{listening ? "Listening to you…" : busy ? "VOXORA is preparing a reply…" : active ? "You're connected to VOXORA" : "Your next conversation starts here"}</div>
+        <div className="ai-call-status">{listening ? "Listening to you…" : busy ? "VOXORA is preparing a reply…" : speaking ? "VOXORA is speaking…" : active ? "You're connected to VOXORA" : "Your next conversation starts here"}</div>
         {context && <div className="ai-call-context">
           <strong>{context.callerName || "Saved caller"} · {context.dynamics || "Conversation"}</strong>
           <span>{context.topic || "Using your saved caller context"}</span>
@@ -219,11 +384,13 @@ export default function AIPhoneCall() {
         </div>
         {audioUrl && <div className="ai-call-audio">
           <Volume2 size={17} /><span>VOXORA voice response</span>
-          <audio ref={audioRef} controls src={audioUrl}>Audio playback is not supported by this browser.</audio>
+          <audio ref={audioRef} controls src={audioUrl} onEnded={handleAudioEnded}>Audio playback is not supported by this browser.</audio>
+        </div>}
+        {active && <div className="ai-call-options">
+          <label><input type="checkbox" checked={autoListen} onChange={(event) => setAutoListen(event.target.checked)} /> Automatically listen after VOXORA speaks</label>
         </div>}
         {active && <form className="ai-call-compose" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}>
           <input value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Type a message…" maxLength={2000} disabled={busy} />
-          <button type="button" onClick={startListening} disabled={busy || listening} aria-label="Speak to VOXORA"><Mic size={18} /></button>
           <button type="submit" disabled={busy || !message.trim()} aria-label="Send message"><Send size={18} /></button>
         </form>}
         <div className="ai-call-controls">
@@ -233,13 +400,16 @@ export default function AIPhoneCall() {
             <button type="button" className="ai-call-mic" onClick={startListening} disabled={busy || listening}>
               <Mic size={17} /> {listening ? "Listening…" : "Speak"}
             </button>
+            {speaking && <button type="button" className="ai-call-interrupt" onClick={interruptAndListen}>
+              <Square size={15} /> Interrupt
+            </button>}
             <button type="button" className="ai-call-end" onClick={endCall} disabled={busy}>
               <PhoneOff size={17} /> End session
             </button>
           </>}
         </div>
         {notice && <p className="ai-call-notice" role="status">{notice}</p>}
-        <small className="ai-call-disclaimer">This first build is a voice-based AI session, not a call over the mobile phone network. It uses browser microphone access and turn-by-turn F5-TTS speech generation. Browser support and free Hugging Face Space availability may vary.</small>
+        <small className="ai-call-disclaimer">This is still a turn-by-turn AI voice session, not a phone-network call or full-duplex live audio. Automatic listening uses browser speech recognition where available, otherwise short microphone recordings and VOXORA's existing Whisper transcription endpoint. Transcription and voice generation depend on free service availability.</small>
       </div>
     </section>
   );
