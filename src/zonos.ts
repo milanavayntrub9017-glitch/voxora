@@ -68,6 +68,41 @@ function explainZonosError(error: unknown, stage: string): string {
   ].filter(Boolean).join(" — ").slice(0, 900);
 }
 
+async function readZonosJson(path: string): Promise<unknown> {
+  const url = new URL("/zonos-models/" + path, location.origin).toString();
+  let response: Response;
+  try {
+    response = await fetch(url, { cache: "no-store" });
+  } catch (error) {
+    const detail = error instanceof Error ? error.name + ": " + error.message : String(error);
+    throw new Error("Could not fetch " + path + " (network or CORS failure). " + detail);
+  }
+  if (!response.ok) {
+    throw new Error(path + " returned HTTP " + response.status + ". Final URL: " + response.url);
+  }
+  try {
+    return await response.json() as unknown;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(path + " did not return valid JSON. " + detail);
+  }
+}
+
+async function preflightZonosResources(): Promise<void> {
+  const voices = await readZonosJson("voices/voices.json");
+  if (!Array.isArray(voices) || voices.length === 0) {
+    throw new Error("voices/voices.json did not contain the expected non-empty voice list.");
+  }
+  for (const model of ["backbone", "zac"]) {
+    const manifest = await readZonosJson(model + "/manifest.json");
+    if (!manifest || typeof manifest !== "object" ||
+      (manifest as { format?: unknown }).format !== "zonos3-web-v1" ||
+      !Array.isArray((manifest as { shards?: unknown }).shards)) {
+      throw new Error(model + "/manifest.json is not a compatible ZONOS web model manifest.");
+    }
+  }
+}
+
 export async function generateZonosSpeech(
   text: string,
   reference: File,
@@ -75,9 +110,27 @@ export async function generateZonosSpeech(
 ): Promise<Blob> {
   let stage = "checking WebGPU support";
   try {
-    if (!("gpu" in navigator) || !(navigator as Navigator & { gpu?: unknown }).gpu) {
+    const gpu = (navigator as Navigator & {
+      gpu?: { requestAdapter: (options?: { powerPreference?: string }) => Promise<unknown> };
+    }).gpu;
+    if (!gpu) {
       throw new Error("This browser does not provide WebGPU, which ZONOS needs to run locally. VOXORA can use the F5-TTS or iPhone voice fallback instead.");
     }
+
+    stage = "checking ZONOS model resources (voices and manifests)";
+    onProgress("Checking access to the ZONOS voice list and model manifests…");
+    await preflightZonosResources();
+
+    stage = "checking the device WebGPU adapter";
+    onProgress("Checking this device's WebGPU adapter…");
+    let adapter: unknown;
+    try {
+      adapter = await gpu.requestAdapter({ powerPreference: "high-performance" });
+    } catch (error) {
+      const detail = error instanceof Error ? error.name + ": " + error.message : String(error);
+      throw new Error("The browser could not start a WebGPU adapter. " + detail);
+    }
+    if (!adapter) throw new Error("The browser did not provide a usable WebGPU adapter.");
 
     stage = "loading the ZONOS engine JavaScript";
     onProgress("Loading the ZONOS engine…");
