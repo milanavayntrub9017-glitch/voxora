@@ -46,3 +46,13 @@
 .demo-tool{display:inline-flex;align-items:center;gap:6px;padding:7px 10px;border:1px solid rgba(255,255,255,.1);border-radius:9px;background:rgba(255,255,255,.035);color:#aaa3bb;font-size:10px;cursor:pointer}
 .demo-tool.is-active{color:#e3d8ff;border-color:rgba(181,153,255,.45);background:rgba(150,122,255,.17)}
 .demo-tool:disabled{opacity:.5;cursor:not-allowed}
+
+/* VOXORA 2.0 voice and privacy controls */
+
+.voice-picker{display:grid;gap:8px;margin:0 0 14px;color:#a9a2ba;font-size:10px;letter-spacing:.04em}
+.voice-picker select{width:100%;min-height:42px;padding:0 12px;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:#100e1c;color:#eee8fa;font:inherit;font-size:12px;color-scheme:dark;outline:none}
+.voice-picker select:focus{border-color:#9a7bff}
+.memory-setting{display:flex;align-items:center;gap:9px;margin-top:15px;color:#aaa3bb;font-size:11px;cursor:pointer}
+.memory-setting input{width:15px;height:15px;accent-color:#9a78ff}
+.demo-reply button{display:flex;align-items:center;justify-content:center;gap:2px}
+@media(max-width:600px){.demo-tools{flex-wrap:wrap;justify-content:flex-start}.demo-tool{min-height:34px}.voice-picker select{min-height:46px}}
