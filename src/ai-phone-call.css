@@ -60,3 +60,11 @@
 .ai-call-zonos-note strong{font-size:12px;color:#eee9ff}
 .ai-call-zonos-note small{font-size:11px;line-height:1.55;color:#aaa3bc}
 .ai-call-zonos-note button{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;padding:10px 12px;border:1px solid rgba(167,139,250,.26);border-radius:10px;background:rgba(124,92,255,.16);color:#e9ddff;font:inherit;font-size:11px;cursor:pointer}
+
+.ai-call-zonos-embed{grid-column:1/-1;display:grid;gap:9px;margin-top:8px;padding:10px;border:1px solid rgba(125,227,255,.2);border-radius:12px;background:rgba(8,12,24,.72)}
+.ai-call-zonos-embed-head{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#d9f7ff;font-size:11px;font-weight:650}
+.ai-call-zonos-embed-head button{width:auto;padding:6px 9px;border:1px solid rgba(255,255,255,.16);border-radius:8px;background:rgba(255,255,255,.06);color:#ddd;font:inherit;font-size:10px}
+.ai-call-zonos-embed iframe{display:block;width:100%;height:690px;border:0;border-radius:9px;background:#fff}
+.ai-call-zonos-embed>small{font-size:10px;line-height:1.55;color:#aaa3bc}
+.ai-call-zonos-embed a{color:#b9a7ff;text-decoration:underline}
+@media(max-width:520px){.ai-call-zonos-embed iframe{height:620px}}
