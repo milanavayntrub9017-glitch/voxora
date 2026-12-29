@@ -116,8 +116,12 @@ export default function AIPhoneCall() {
     }
     try { recognitionRef.current?.stop(); } catch { /* no active recognition */ }
     try {
-      if (recorderRef.current && recorderRef.current.state !== "inactive") recorderRef.current.stop();
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        recorderRef.current.onstop = null;
+        recorderRef.current.stop();
+      }
     } catch { /* recorder already stopped */ }
+    recorderRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     setListening(false);
