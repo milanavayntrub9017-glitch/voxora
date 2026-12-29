@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AudioWaveform, Mic, Phone, PhoneOff, Send, ShieldCheck, Volume2, LoaderCircle, Headphones, Square, Copy, ExternalLink } from "lucide-react";
 import "./ai-phone-call.css";
 import { generateZonosSpeech } from "./zonos";
+import { deleteVoiceProfile, listVoiceProfiles, loadVoiceProfile, saveVoiceProfile, type SavedVoiceProfile } from "./voiceProfiles";
 
 type Message = { role: "user" | "assistant"; content: string };
 type CallContext = {
@@ -55,6 +56,10 @@ function blobToBase64(blob: Blob): Promise<string> {
 export default function AIPhoneCall() {
   const [profile, setProfile] = useState<File | null>(null);
   const [zonosReference, setZonosReference] = useState<File | null>(null);
+  const [savedProfiles, setSavedProfiles] = useState<SavedVoiceProfile[]>([]);
+  const [profileName, setProfileName] = useState("My Voice");
+  const [selectedProfileId, setSelectedProfileId] = useState("");
+  const [profileStorageBusy, setProfileStorageBusy] = useState(false);
   const [consent, setConsent] = useState(false);
   const [active, setActive] = useState(false);
   const [listening, setListening] = useState(false);
@@ -80,6 +85,10 @@ export default function AIPhoneCall() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const messagesRef = useRef<Message[]>([]);
   const busyRef = useRef(false);
+
+  useEffect(() => {
+    void listVoiceProfiles().then(setSavedProfiles).catch(() => setNotice("Saved voice profiles are unavailable in this browser."));
+  }, []);
 
   useEffect(() => {
     const sync = () => setContext(getContext());
@@ -284,6 +293,56 @@ export default function AIPhoneCall() {
     setNotice("ZONOS is opening inside VOXORA. Copy the reply, then paste it into the embedded studio and select your permitted voice sample.");
   }
 
+  async function saveCurrentVoiceProfile() {
+    if (!zonosReference || !profileName.trim() || active || busy || profileStorageBusy) return;
+    setProfileStorageBusy(true);
+    try {
+      const id = selectedProfileId || "voice-" + Date.now();
+      await saveVoiceProfile(id, profileName.trim(), zonosReference);
+      setSavedProfiles(await listVoiceProfiles());
+      setSelectedProfileId(id);
+      setNotice("Voice profile saved privately on this device.");
+    } catch {
+      setNotice("Could not save this voice sample. Check available device storage and try again.");
+    } finally {
+      setProfileStorageBusy(false);
+    }
+  }
+
+  async function chooseSavedVoiceProfile(id: string) {
+    if (!id || active || busy) return;
+    setProfileStorageBusy(true);
+    try {
+      const file = await loadVoiceProfile(id);
+      if (!file) throw new Error("That saved voice profile could not be found.");
+      setZonosReference(file);
+      setSelectedProfileId(id);
+      setProfileName(savedProfiles.find((item) => item.id === id)?.name || "My Voice");
+      setNotice("Saved voice profile selected.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not open saved voice profile.");
+    } finally {
+      setProfileStorageBusy(false);
+    }
+  }
+
+  async function removeSavedVoiceProfile() {
+    if (!selectedProfileId || active || busy || profileStorageBusy) return;
+    setProfileStorageBusy(true);
+    try {
+      await deleteVoiceProfile(selectedProfileId);
+      setSavedProfiles(await listVoiceProfiles());
+      setSelectedProfileId("");
+      setZonosReference(null);
+      setProfileName("My Voice");
+      setNotice("Saved voice profile deleted from this device.");
+    } catch {
+      setNotice("Could not delete this saved voice profile.");
+    } finally {
+      setProfileStorageBusy(false);
+    }
+  }
+
   async function sendMessage(raw = message) {
     const clean = raw.trim().slice(0, 2000);
     if (!clean || !activeRef.current || (!profile && !zonosReference) || !consent || busyRef.current) return;
@@ -463,11 +522,30 @@ export default function AIPhoneCall() {
           {context.briefing && <small>Conversation briefing connected</small>}
         </div>}
         <div className="ai-call-profile">
+          <label>Saved voice profiles
+            <select value={selectedProfileId} disabled={active || busy || profileStorageBusy || savedProfiles.length === 0}
+              onChange={(event) => void chooseSavedVoiceProfile(event.target.value)}>
+              <option value="">{savedProfiles.length ? "Choose a saved voice profile" : "No saved profiles yet"}</option>
+              {savedProfiles.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
           <label>ZONOS voice sample (audio file)
-            <input type="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.ogg" disabled={active || busy}
-              onChange={(event) => setZonosReference(event.target.files?.[0] || null)} />
+            <input type="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.ogg" disabled={active || busy || profileStorageBusy}
+              onChange={(event) => { setZonosReference(event.target.files?.[0] || null); setSelectedProfileId(""); }} />
           </label>
           <div className="ai-call-file-name">{zonosReference ? zonosReference.name : "Choose a clear 5–15 second recording of the permitted speaker"}</div>
+          <div className="ai-call-save-profile">
+            <label>Profile name
+              <input value={profileName} maxLength={48} disabled={active || busy || profileStorageBusy}
+                onChange={(event) => setProfileName(event.target.value)} placeholder="e.g. My Voice" />
+            </label>
+            <button type="button" onClick={() => void saveCurrentVoiceProfile()}
+              disabled={!zonosReference || !profileName.trim() || active || busy || profileStorageBusy}>
+              {profileStorageBusy ? "Working…" : selectedProfileId ? "Update saved profile" : "Save voice profile"}
+            </button>
+            {selectedProfileId && <button type="button" className="ai-call-remove-profile" onClick={() => void removeSavedVoiceProfile()}
+              disabled={active || busy || profileStorageBusy}>Delete saved profile</button>}
+          </div>
           <label className="ai-call-f5-fallback">F5-TTS fallback voice profile (.zip, optional)
             <input type="file" accept=".zip,application/zip,application/x-zip-compressed" disabled={active || busy}
               onChange={(event) => setProfile(event.target.files?.[0] || null)} />
