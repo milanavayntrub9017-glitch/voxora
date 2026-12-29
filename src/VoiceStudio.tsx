@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import {
   AudioWaveform, Download, FileAudio, FileVideo, LoaderCircle,
   ShieldCheck, Sparkles, Upload, Volume2
@@ -22,10 +23,13 @@ export default function VoiceStudio() {
 
   useEffect(() => () => {
     if (profileUrl) URL.revokeObjectURL(profileUrl);
-    if (audioUrl) URL.revokeObjectURL(audioUrl);
-  }, [profileUrl, audioUrl]);
+  }, [profileUrl]);
 
-  async function createProfile(event: React.FormEvent<HTMLFormElement>) {
+  useEffect(() => () => {
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+  }, [audioUrl]);
+
+  async function createProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!video || !transcript.trim() || !consent || creating) return;
     setCreating(true);
@@ -52,7 +56,7 @@ export default function VoiceStudio() {
     }
   }
 
-  async function generateSpeech(event: React.FormEvent<HTMLFormElement>) {
+  async function generateSpeech(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!profileFile || !speechText.trim() || generating) return;
     setGenerating(true);
