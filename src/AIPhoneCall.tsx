@@ -106,6 +106,8 @@ export default function AIPhoneCall() {
   const captureTimerRef = useRef<number | null>(null);
   const vadIntervalRef = useRef<number | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
+  const playbackContextRef = useRef<AudioContext | null>(null);
+  const playbackSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const messagesRef = useRef<Message[]>([]);
   const busyRef = useRef(false);
@@ -511,13 +513,33 @@ export default function AIPhoneCall() {
       }
 
       if (generatedAudio) {
-        const url = URL.createObjectURL(generatedAudio);
-        setAudioUrl(url);
         setDeviceVoiceText("");
         setDeviceVoiceActive(false);
-        setNotice(zonosReference && !zonosFailure
-          ? "VOXORA is speaking with your ZONOS voice. You can interrupt at any time."
-          : "VOXORA is speaking with your available voice engine. You can interrupt at any time.");
+        try {
+          const playbackContext = playbackContextRef.current;
+          if (!playbackContext) throw new Error("Audio playback is not unlocked yet.");
+          if (playbackContext.state !== "running") await playbackContext.resume();
+          const audioData = await generatedAudio.arrayBuffer();
+          const decodedAudio = await playbackContext.decodeAudioData(audioData);
+          const source = playbackContext.createBufferSource();
+          source.buffer = decodedAudio;
+          source.connect(playbackContext.destination);
+          playbackSourceRef.current = source;
+          source.onended = () => {
+            if (playbackSourceRef.current === source) playbackSourceRef.current = null;
+            handleAudioEnded();
+          };
+          source.start();
+          setSpeaking(true);
+          setNotice(zonosReference && !zonosFailure
+            ? "VOXORA is speaking with your ZONOS voice. You can interrupt at any time."
+            : "VOXORA is speaking with your available voice engine. You can interrupt at any time.");
+        } catch {
+          const url = URL.createObjectURL(generatedAudio);
+          setAudioUrl(url);
+          setSpeaking(false);
+          setNotice("Your reply is ready. If Safari blocks automatic playback, tap Play below.");
+        }
       } else if ("speechSynthesis" in window) {
         setDeviceVoiceText(data.reply);
         setDeviceVoiceActive(true);
@@ -534,16 +556,6 @@ export default function AIPhoneCall() {
     }
   }
 
-  useEffect(() => {
-    if (!audioUrl || !active) return;
-    const player = audioRef.current;
-    if (!player) return;
-    void player.play().then(() => setSpeaking(true)).catch(() => {
-      setSpeaking(false);
-      setNotice("Your reply is ready. Tap Play to hear it.");
-    });
-  }, [audioUrl, active]);
-
   function handleAudioEnded() {
     setSpeaking(false);
     if (activeRef.current && autoListenRef.current) {
@@ -559,6 +571,16 @@ export default function AIPhoneCall() {
       setNotice("Choose a ZONOS audio sample or an F5-TTS profile, and confirm you have permission to use that voice.");
       return;
     }
+    try {
+      const AudioContextConstructor = window.AudioContext;
+      if (AudioContextConstructor) {
+        const playbackContext = playbackContextRef.current || new AudioContextConstructor();
+        playbackContextRef.current = playbackContext;
+        void playbackContext.resume().catch(() => undefined);
+      }
+    } catch {
+      // Keep the native audio controls available if Web Audio is unavailable.
+    }
     activeRef.current = true;
     setActive(true);
     setElapsed(0);
@@ -572,6 +594,12 @@ export default function AIPhoneCall() {
     setActive(false);
     stopMicrophone();
     if (audioRef.current) audioRef.current.pause();
+    try { playbackSourceRef.current?.stop(); } catch { /* source already ended */ }
+    playbackSourceRef.current = null;
+    if (playbackContextRef.current) {
+      void playbackContextRef.current.close().catch(() => undefined);
+      playbackContextRef.current = null;
+    }
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     setSpeaking(false);
     setDeviceVoiceActive(false);
@@ -601,6 +629,8 @@ export default function AIPhoneCall() {
 
   function interruptAndListen() {
     if (audioRef.current) audioRef.current.pause();
+    try { playbackSourceRef.current?.stop(); } catch { /* source already ended */ }
+    playbackSourceRef.current = null;
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     setSpeaking(false);
     setDeviceVoiceActive(false);
