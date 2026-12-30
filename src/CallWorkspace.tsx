@@ -7,6 +7,7 @@ type CallSetup = {
   title: string;
   yourName: string;
   aboutYou: string;
+  workAndPublicInfo: string;
   callerName: string;
   aboutCaller: string;
   dynamics: string;
@@ -25,11 +26,27 @@ type Screenshot = { name: string; url: string; size: number; file: File };
 type CallerProfile = { id: string; callerName: string; aboutCaller: string; dynamics: string; customDynamics: string; language: string; opening: string; updatedAt: number };
 const STORAGE_KEY = "voxora-call-setups";
 const CALLER_PROFILE_KEY = "voxora-caller-profiles";
+const PERSONAL_PROFILE_KEY = "voxora-personal-profile";
+
+function readPersonalProfile(): Pick<CallSetup, "yourName" | "aboutYou" | "workAndPublicInfo" | "personalityStyle" | "speakingStyle"> {
+  try {
+    const value = JSON.parse(localStorage.getItem(PERSONAL_PROFILE_KEY) || "{}") as Record<string, unknown>;
+    return {
+      yourName: typeof value.yourName === "string" ? value.yourName : "",
+      aboutYou: typeof value.aboutYou === "string" ? value.aboutYou : "",
+      workAndPublicInfo: typeof value.workAndPublicInfo === "string" ? value.workAndPublicInfo : "",
+      personalityStyle: typeof value.personalityStyle === "string" ? value.personalityStyle : "Natural and authentic",
+      speakingStyle: typeof value.speakingStyle === "string" ? value.speakingStyle : ""
+    };
+  } catch {
+    return { yourName: "", aboutYou: "", workAndPublicInfo: "", personalityStyle: "Natural and authentic", speakingStyle: "" };
+  }
+}
 
 const emptySetup = (): CallSetup => ({
-  id: "", title: "", yourName: "", aboutYou: "", callerName: "", aboutCaller: "",
+  id: "", title: "", ...readPersonalProfile(), callerName: "", aboutCaller: "",
   dynamics: "Friendship", customDynamics: "", topic: "", language: "English",
-  opening: "Natural and friendly", personalityStyle: "Natural and authentic", speakingStyle: "", updatedAt: Date.now()
+  opening: "Natural and friendly", updatedAt: Date.now()
 });
 
 
@@ -53,6 +70,11 @@ export default function CallWorkspace() {
 
   function update<K extends keyof CallSetup>(key: K, value: CallSetup[K]) {
     setSetup((current) => ({ ...current, [key]: value }));
+    if (["yourName", "aboutYou", "workAndPublicInfo", "personalityStyle", "speakingStyle"].includes(String(key))) {
+      try {
+        localStorage.setItem(PERSONAL_PROFILE_KEY, JSON.stringify({ ...readPersonalProfile(), [key]: value }));
+      } catch { /* local profile storage is optional */ }
+    }
   }
 
   function saveCallerProfile() {
@@ -63,7 +85,7 @@ export default function CallWorkspace() {
     try {
       localStorage.setItem(CALLER_PROFILE_KEY, JSON.stringify(next));
       localStorage.setItem("voxora-active-call-context", JSON.stringify({
-        callerProfileId: id, callerName: profile.callerName, aboutCaller: profile.aboutCaller,
+        callerProfileId: id, callerName: profile.callerName, yourName: setup.yourName, aboutYou: setup.aboutYou, workAndPublicInfo: setup.workAndPublicInfo, aboutCaller: profile.aboutCaller,
         dynamics: profile.dynamics === "Custom" ? profile.customDynamics : profile.dynamics,
         language: profile.language, opening: profile.opening,
         personalityStyle: setup.personalityStyle || "Natural and authentic", speakingStyle: setup.speakingStyle || "", updatedAt: Date.now()
@@ -82,7 +104,7 @@ export default function CallWorkspace() {
     setSetup((current) => ({ ...current, callerName: profile.callerName, aboutCaller: profile.aboutCaller, dynamics: profile.dynamics, customDynamics: profile.customDynamics, language: profile.language, opening: profile.opening, title: current.title || "Conversation with " + profile.callerName }));
     try {
       localStorage.setItem("voxora-active-call-context", JSON.stringify({
-        callerProfileId: id, callerName: profile.callerName, aboutCaller: profile.aboutCaller,
+        callerProfileId: id, callerName: profile.callerName, yourName: setup.yourName, aboutYou: setup.aboutYou, workAndPublicInfo: setup.workAndPublicInfo, aboutCaller: profile.aboutCaller,
         dynamics: profile.dynamics === "Custom" ? profile.customDynamics : profile.dynamics,
         language: profile.language, opening: profile.opening,
         personalityStyle: setup.personalityStyle || "Natural and authentic", speakingStyle: setup.speakingStyle || "", updatedAt: Date.now()
@@ -156,6 +178,7 @@ export default function CallWorkspace() {
             yourName: setup.yourName,
             callerName: setup.callerName,
             aboutYou: setup.aboutYou,
+            workAndPublicInfo: setup.workAndPublicInfo,
             aboutCaller: setup.aboutCaller,
             dynamics: setup.dynamics === "Custom" ? setup.customDynamics : setup.dynamics,
             topic: setup.topic,
@@ -175,6 +198,7 @@ export default function CallWorkspace() {
           callerName: setup.callerName,
           yourName: setup.yourName,
           aboutYou: setup.aboutYou,
+          workAndPublicInfo: setup.workAndPublicInfo,
           aboutCaller: setup.aboutCaller,
           dynamics: setup.dynamics === "Custom" ? setup.customDynamics : setup.dynamics,
           topic: setup.topic,
@@ -212,6 +236,7 @@ export default function CallWorkspace() {
         callerName: item.callerName,
         yourName: item.yourName,
         aboutYou: item.aboutYou,
+        workAndPublicInfo: item.workAndPublicInfo || "",
         aboutCaller: item.aboutCaller,
         dynamics: item.dynamics === "Custom" ? item.customDynamics : item.dynamics,
         topic: item.topic,
@@ -250,6 +275,7 @@ export default function CallWorkspace() {
         callerName: item.callerName,
         yourName: item.yourName,
         aboutYou: item.aboutYou,
+        workAndPublicInfo: item.workAndPublicInfo || "",
         aboutCaller: item.aboutCaller,
         dynamics: item.dynamics === "Custom" ? item.customDynamics : item.dynamics,
         topic: item.topic,
@@ -313,12 +339,17 @@ export default function CallWorkspace() {
 
           <div className="call-two-columns">
             <label className="call-field">About you
-              <textarea value={setup.aboutYou} onChange={(e) => update("aboutYou", e.target.value)} placeholder="Useful background, your preferences, what matters to you…" maxLength={1200} rows={4} />
+              <textarea value={setup.aboutYou} onChange={(e) => update("aboutYou", e.target.value)} placeholder="Your background, interests, values and personal details you want your AI representative to know…" maxLength={1600} rows={4} />
             </label>
             <label className="call-field">About them
               <textarea value={setup.aboutCaller} onChange={(e) => update("aboutCaller", e.target.value)} placeholder="What you know about this person, their interests and relevant history…" maxLength={1200} rows={4} />
             </label>
           </div>
+
+          <label className="call-field">Your work, projects & public information
+            <textarea value={setup.workAndPublicInfo} onChange={(e) => update("workAndPublicInfo", e.target.value)} placeholder="What you do for a living, your business or projects, public website/social links, and facts you want VOXORA to know. Only include information you are comfortable sharing during calls…" maxLength={2200} rows={4} />
+          </label>
+          <small className="call-local-note">Your personal profile is saved on this device and reused in new call setups. VOXORA treats these details as information you supplied, not facts it discovered online.</small>
 
           <label className="call-field">Conversation dynamics
             <select value={setup.dynamics} onChange={(e) => update("dynamics", e.target.value)}>
@@ -339,7 +370,7 @@ export default function CallWorkspace() {
             <label className="call-field">Your speaking habits and preferences
               <textarea value={setup.speakingStyle || ""} onChange={(e) => update("speakingStyle", e.target.value)} placeholder="For example: I speak casually, keep replies short, use humour naturally, avoid big grammar, and sometimes use Nigerian Pidgin." maxLength={1200} rows={4} />
             </label>
-            <small className="call-local-note">These preferences guide VOXORA's wording and tone. They are saved with this call setup on this device; they do not change your voice clone.</small>
+            <small className="call-local-note">These preferences guide VOXORA's wording and tone. They are saved in your personal profile on this device; they do not change your voice clone.</small>
           </div>
 
           <div className="call-caller-profile-tools">
