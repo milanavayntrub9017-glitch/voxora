@@ -265,7 +265,17 @@ export default function CallWorkspace() {
   }
 
   function openSetup(item: CallSetup) {
-    setSetup({ ...item, personalityStyle: item.personalityStyle || "Natural and authentic", speakingStyle: item.speakingStyle || "" });
+    const restored = { ...item, workAndPublicInfo: item.workAndPublicInfo || "", personalityStyle: item.personalityStyle || "Natural and authentic", speakingStyle: item.speakingStyle || "" };
+    setSetup(restored);
+    try {
+      localStorage.setItem(PERSONAL_PROFILE_KEY, JSON.stringify({
+        yourName: restored.yourName || "",
+        aboutYou: restored.aboutYou || "",
+        workAndPublicInfo: restored.workAndPublicInfo,
+        personalityStyle: restored.personalityStyle,
+        speakingStyle: restored.speakingStyle
+      }));
+    } catch { /* personal profile storage is optional */ }
     setSelectedCallerProfileId(item.callerProfileId || "");
     setImages([]);
     setAnalysis(item.briefing || "");
