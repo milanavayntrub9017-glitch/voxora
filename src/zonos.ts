@@ -33,7 +33,7 @@ async function waitForZonosInitialization(promise: Promise<void>): Promise<void>
       promise,
       new Promise<void>((_, reject) => {
         timer = window.setTimeout(() => {
-          reject(new Error("ZONOS is taking too long to restore its models on this device. Keep VOXORA in the foreground and try again. Your saved voice profile is still محفوظ."));
+          reject(new Error("ZONOS is taking too long to restore its models on this device. Keep VOXORA in the foreground and try again. Your saved voice profile is still saved on this device."));
         }, 120000);
       })
     ]);
