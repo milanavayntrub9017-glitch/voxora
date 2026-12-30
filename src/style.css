@@ -227,3 +227,11 @@
 .live-coach-voice-picker select{width:100%;min-height:43px;padding:0 12px;border:1px solid rgba(180,150,255,.25);border-radius:10px;background:#100e1c;color:#eee8fa;font:inherit;font-size:12px;color-scheme:dark;outline:none}
 .live-coach-voice-picker select:focus{border-color:#9a7bff}
 .live-coach-voice-picker small{color:#9289a3;font-size:10px;font-weight:400;line-height:1.5}
+
+
+/* Connected call-workspace handoff */
+.call-workspace-actions{display:grid;gap:10px;margin-top:14px}
+.call-workspace-actions .call-save-button{width:100%;justify-content:center}
+.call-continue-button{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:48px;padding:12px 16px;border:1px solid rgba(192,75,255,.42);border-radius:12px;background:linear-gradient(100deg,rgba(124,92,255,.22),rgba(192,75,255,.16));color:#f1eaff;font:inherit;font-size:13px;font-weight:700;cursor:pointer;transition:transform .18s,border-color .18s}
+.call-continue-button:hover{transform:translateY(-1px);border-color:rgba(192,75,255,.72)}
+.call-status-pill{background:rgba(125,227,255,.1);color:#9cecff;border:1px solid rgba(125,227,255,.2)}
