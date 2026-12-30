@@ -334,7 +334,7 @@ export default function AIPhoneCall() {
               speechDetected = true;
               lastVoiceAt = Date.now();
             } else if (speechDetected && Date.now() - lastVoiceAt >= SILENCE_END_MS) {
-              if (recorder.state !== "inactive") recorder.stop();
+              recorder.stop();
             }
           }, 100);
         }
