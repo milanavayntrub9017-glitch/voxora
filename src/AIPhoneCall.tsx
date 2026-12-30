@@ -7,7 +7,7 @@ import { deleteVoiceProfile, listVoiceProfiles, loadVoiceProfile, saveVoiceProfi
 
 type Message = { role: "user" | "assistant"; content: string; translatedContent?: string; translatedLanguage?: string };
 type CallContext = {
-  callerName?: string; yourName?: string; aboutYou?: string; aboutCaller?: string;
+  callerName?: string; yourName?: string; aboutYou?: string; workAndPublicInfo?: string; aboutCaller?: string;
   dynamics?: string; topic?: string; language?: string; opening?: string;
   briefing?: string; personalityStyle?: string; speakingStyle?: string; callerProfileId?: string; previousConversations?: string; updatedAt?: number;
 };
