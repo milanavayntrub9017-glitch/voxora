@@ -4,6 +4,25 @@ import { generateZonosSpeech } from "./zonos";
 import { listVoiceProfiles, loadVoiceProfile, type SavedVoiceProfile } from "./voiceProfiles";
 import { deleteVoiceNote, listVoiceNotes, saveVoiceNote, type SavedVoiceNote } from "./voiceNotes";
 
+function SavedVoiceNoteRow({ note, onDelete }: { note: SavedVoiceNote; onDelete: (id: string) => void }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const nextUrl = URL.createObjectURL(note.blob);
+    setUrl(nextUrl);
+    return () => URL.revokeObjectURL(nextUrl);
+  }, [note.blob]);
+  return (
+    <div className="voxora-voice-note-item">
+      <div><strong>{note.profileName}</strong><p>{note.text}</p><small>{new Date(note.createdAt).toLocaleString()}</small></div>
+      {url && <audio controls src={url}>Audio playback is not supported by this browser.</audio>}
+      <div className="voxora-voice-note-item-actions">
+        {url && <a href={url} download={"voxora-voice-note-" + note.createdAt + ".wav"}><Download size={14} /> Download</a>}
+        <button type="button" onClick={() => onDelete(note.id)} aria-label="Delete saved voice note"><Trash2 size={14} /> Delete</button>
+      </div>
+    </div>
+  );
+}
+
 export default function VoiceNotes() {
   const [profiles, setProfiles] = useState<SavedVoiceProfile[]>([]);
   const [selectedProfileId, setSelectedProfileId] = useState("");
@@ -125,19 +144,7 @@ export default function VoiceNotes() {
         {notice && <p className="voxora-voice-notes-status" role="status">{notice}</p>}
         <div className="voxora-voice-notes-library">
           <div className="voxora-voice-notes-library-heading"><strong>SAVED VOICE NOTES</strong><span>{notes.length} saved on this device</span></div>
-          {notes.length ? notes.map((note) => {
-            const url = URL.createObjectURL(note.blob);
-            return (
-              <div className="voxora-voice-note-item" key={note.id}>
-                <div><strong>{note.profileName}</strong><p>{note.text}</p><small>{new Date(note.createdAt).toLocaleString()}</small></div>
-                <audio controls src={url}>Audio playback is not supported by this browser.</audio>
-                <div className="voxora-voice-note-item-actions">
-                  <a href={url} download={"voxora-voice-note-" + note.createdAt + ".wav"}><Download size={14} /> Download</a>
-                  <button type="button" onClick={() => void removeNote(note.id)} aria-label="Delete saved voice note"><Trash2 size={14} /> Delete</button>
-                </div>
-              </div>
-            );
-          }) : <p className="voxora-voice-notes-hint">Your saved voice notes will appear here.</p>}
+          {notes.length ? notes.map((note) => <SavedVoiceNoteRow key={note.id} note={note} onDelete={(id) => void removeNote(id)} />) : <p className="voxora-voice-notes-hint">Your saved voice notes will appear here.</p>}
         </div>
         <p className="voxora-voice-notes-footnote"><Headphones size={14} /> ZONOS generates the audio locally in your browser using its model files. Voice notes are stored in this browser on this device; they are not uploaded to a VOXORA server.</p>
       </div>
