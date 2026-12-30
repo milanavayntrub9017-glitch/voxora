@@ -79,10 +79,10 @@ const LIVE_TIME_ZONES: Array<{ aliases: string[]; timeZone: string; label: strin
 function getLiveTimeContext(messages: ChatMessage[]): string {
   const latest = messages[messages.length - 1]?.content || "";
   const query = latest.toLowerCase();
-  const asksTime = /\\b(time|clock|timezone|time zone)\\b/.test(query) &&
-    /\\b(what|current|local|right now|now|time in|time at|time for|tell me|check)\\b/.test(query);
-  const asksDate = /\\b(date|day)\\b/.test(query) &&
-    /\\b(today|current|what|date in|day in|right now|now)\\b/.test(query);
+  const asksTime = /\b(time|clock|timezone|time zone)\b/.test(query) &&
+    /\b(what|current|local|right now|now|time in|time at|time for|tell me|check)\b/.test(query);
+  const asksDate = /\b(date|day)\b/.test(query) &&
+    /\b(today|current|what|date in|day in|right now|now)\b/.test(query);
   if (!asksTime && !asksDate) return "";
 
   const match = LIVE_TIME_ZONES
