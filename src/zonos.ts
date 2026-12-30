@@ -34,6 +34,9 @@ let cachedSpeakerKey = "";
 let cachedSpeakerId = "";
 let cachedSpeakerPromiseKey = "";
 let cachedSpeakerPromise: Promise<string> | null = null;
+let warmedSpeechSpeakerKey = "";
+let warmingSpeechSpeakerKey = "";
+let warmingSpeechPromise: Promise<void> | null = null;
 
 function bytesToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -333,14 +336,74 @@ export async function warmZonosEngine(onProgress: (message: string) => void): Pr
  * Prepares the local ZONOS engine and selected speaker while the call is
  * starting. The first reply can then reuse the same in-flight/ready profile.
  */
+async function warmZonosSpeechPath(
+  engine: ZonosEngineModule,
+  speakerId: string,
+  reference: File,
+  onProgress: (message: string) => void
+): Promise<void> {
+  const key = [reference.name, reference.size, reference.lastModified].join(":");
+  if (warmedSpeechSpeakerKey === key) return;
+  if (warmingSpeechPromise && warmingSpeechSpeakerKey === key) return warmingSpeechPromise;
+
+  const preparation = (async () => {
+    onProgress("Priming ZONOS speech generation in the background…");
+    const response = await engine.localFetch("/v1/audio/speech", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-TTS-Session-ID": zonosSessionId
+      },
+      body: JSON.stringify({
+        model: "zonos3",
+        input: "Ready.",
+        response_format: "wav",
+        language: "en_us",
+        speaker_mode: "embedding",
+        speaker_embedding_id: speakerId
+      })
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new Error(`ZONOS speech warm-up failed (HTTP ${response.status}). ${detail.slice(0, 140)}`.trim());
+    }
+    const audio = await response.arrayBuffer();
+    if (!audio.byteLength) throw new Error("ZONOS speech warm-up returned empty audio.");
+    warmedSpeechSpeakerKey = key;
+  })();
+
+  warmingSpeechSpeakerKey = key;
+  warmingSpeechPromise = preparation;
+  try {
+    await preparation;
+  } finally {
+    if (warmingSpeechPromise === preparation) {
+      warmingSpeechPromise = null;
+      warmingSpeechSpeakerKey = "";
+    }
+  }
+}
+
+/**
+ * Loads the local model, prepares the selected speaker, and runs one short
+ * discarded synthesis pass so the first real reply does not pay the full
+ * speech-generation warm-up cost.
+ */
 export async function prepareZonosVoice(
   reference: File,
   onProgress: (message: string) => void
 ): Promise<void> {
   await warmZonosEngine(onProgress);
   const engine = await loadEngine();
-  await getOrCreateSpeaker(engine, reference, onProgress);
-  onProgress("Your ZONOS voice is prepared for this call.");
+  const speakerId = await getOrCreateSpeaker(engine, reference, onProgress);
+  try {
+    await warmZonosSpeechPath(engine, speakerId, reference, onProgress);
+  } catch {
+    // The saved voice remains usable even if optional speech-path priming fails.
+    onProgress("Your ZONOS voice profile is prepared. Speech will warm up on the first reply.");
+    return;
+  }
+  onProgress("ZONOS voice ready. Speech generation has also been warmed up for this session.");
 }
 
 export async function generateZonosSpeech(
