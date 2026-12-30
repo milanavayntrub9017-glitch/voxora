@@ -600,6 +600,14 @@ export default function AIPhoneCall() {
         setNotice("ZONOS could not prepare in the background. VOXORA will retry when it generates a voice reply.");
       });
     }
+
+    // Start microphone capture directly from the user's Start Call gesture.
+    // This removes the extra Speak tap at the beginning of a hands-free session.
+    if (autoListenRef.current) {
+      void startListening();
+    } else {
+      setNotice("Session started. Tap Speak whenever you're ready.");
+    }
   }
 
   function endCall() {
@@ -656,7 +664,7 @@ export default function AIPhoneCall() {
       <div className="ai-call-heading">
         <span className="eyebrow">VOXORA · AI VOICE SESSION</span>
         <h2>Your AI call.<br /><span>Your chosen voice.</span></h2>
-        <p>Speak naturally, hear VOXORA reply, and continue hands-free when automatic listening is enabled.</p>
+        <p>Start once, speak naturally, and VOXORA will listen, answer in your chosen voice, then listen again automatically.</p>
       </div>
       <div className="ai-call-panel">
         <div className="ai-call-topline">
@@ -779,7 +787,7 @@ export default function AIPhoneCall() {
           </>}
         </div>
         {notice && <p className="ai-call-notice" role="status">{notice}</p>}
-        <small className="ai-call-disclaimer">This is a turn-by-turn AI voice session, not a phone-network call or full-duplex live audio. ZONOS runs locally in a WebGPU-capable browser; its first model download is large and later sessions can reuse the browser cache. F5-TTS and your iPhone's built-in voice remain fallbacks.</small>
+        <small className="ai-call-disclaimer">VOXORA currently uses automatic turn-taking: it listens, detects when you finish, prepares a reply, speaks, and listens again. It is not yet a full-duplex live audio or phone-network call. ZONOS runs locally in a WebGPU-capable browser; its first model download is large and later sessions can reuse the browser cache. F5-TTS and your iPhone's built-in voice remain fallbacks.</small>
       </div>
       <VoiceNotes />
     </section>
