@@ -26,6 +26,22 @@ function loadEngine(): Promise<ZonosEngineModule> {
   return modulePromise;
 }
 
+async function waitForZonosInitialization(promise: Promise<void>): Promise<void> {
+  let timer: number | undefined;
+  try {
+    await Promise.race([
+      promise,
+      new Promise<void>((_, reject) => {
+        timer = window.setTimeout(() => {
+          reject(new Error("ZONOS is taking too long to restore its models on this device. Keep VOXORA in the foreground and try again. Your saved voice profile is still محفوظ."));
+        }, 120000);
+      })
+    ]);
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
+}
+
 const ZONOS_SAMPLE_RATE = 44100;
 const zonosSessionId = typeof crypto !== "undefined" && "randomUUID" in crypto
   ? crypto.randomUUID()
@@ -265,7 +281,7 @@ export async function warmZonosEngine(onProgress: (message: string) => void): Pr
 
     if (initPromise) {
       onProgress("ZONOS is already running in this VOXORA session. Reusing the prepared models…");
-      await initPromise;
+      await waitForZonosInitialization(initPromise);
       registerEncoderProgress(engine);
       return;
     }
@@ -314,7 +330,7 @@ export async function warmZonosEngine(onProgress: (message: string) => void): Pr
         throw error;
       });
     }
-    await initPromise;
+    await waitForZonosInitialization(initPromise);
 
     const cacheAfterInit = await inspectZonosCache();
     if (cacheAfterInit.entries > 0) {
