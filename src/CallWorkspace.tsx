@@ -197,10 +197,10 @@ export default function CallWorkspace() {
     }
   }
 
-  function saveSetup() {
+  function saveSetup(): boolean {
     if (!setup.callerName.trim() || !setup.topic.trim()) {
       setNotice("Add the caller's name and today's topic before saving.");
-      return;
+      return false;
     }
     const item = { ...setup, briefing: analysis, callerProfileId: selectedCallerProfileId, id: setup.id || `call-${Date.now()}`, updatedAt: Date.now() };
     const next = [item, ...saved.filter((entry) => entry.id !== item.id)].slice(0, 20);
@@ -389,7 +389,10 @@ export default function CallWorkspace() {
             <button type="button" className="call-quiet-button" onClick={() => { void navigator.clipboard?.writeText(analysis).then(() => setNotice("Briefing copied." )).catch(() => setNotice("Copy is not available in this browser.")); }}>Copy briefing</button>
           </div>}
 
-          <button type="button" className="call-save-button" onClick={saveSetup}><Save size={16} /> Save call context</button>
+          <div className="call-workspace-actions">
+            <button type="button" className="call-save-button" onClick={saveSetup}><Save size={16} /> Save call context</button>
+            <button type="button" className="call-continue-button" onClick={saveAndContinueToCall}><Phone size={16} /> Save & continue to voice call</button>
+          </div>
           {notice && <p className="call-notice" role="status">{notice}</p>}
           <p className="call-privacy-note"><ShieldCheck size={15} /> Saved text context stays in this browser on this device. Only upload chats you have permission to share. AI analysis can misread text, sarcasm or context, so check the result yourself.</p>
         </div>
@@ -399,8 +402,8 @@ export default function CallWorkspace() {
             <span className="call-step">02 · NEXT STAGE</span>
             <div className="call-next-icon"><Phone size={22} /></div>
             <h3>Live AI calling</h3>
-            <p>The calling engine is not connected yet. This setup now prepares context and replies from screenshots; live call audio and controls are a separate stage.</p>
-            <span className="call-status-pill">In development</span>
+            <p>Your caller, topic and screenshot briefing can be carried into the AI voice session below. Choose a saved voice, confirm permission, then start talking.</p>
+            <span className="call-status-pill">Voice session available</span>
           </div>
           <div className="call-saved-card">
             <div className="call-card-heading"><div><span className="call-step">YOUR SPACE</span><h3>Saved callers & threads</h3></div><Users size={19} /></div>
