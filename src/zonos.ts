@@ -221,13 +221,33 @@ async function preflightZonosResources(): Promise<void> {
   }
 }
 
-export async function generateZonosSpeech(
-  text: string,
-  reference: File,
-  onProgress: (message: string) => void
-): Promise<Blob> {
+let currentProgressCallback: ((message: string) => void) | null = null;
+
+function registerEncoderProgress(engine: ZonosEngineModule): void {
+  if (progressListenerRegistered) return;
+  engine.engine.onEncoderProgress((progress) => {
+    currentProgressCallback?.(describeProgress(progress));
+  });
+  progressListenerRegistered = true;
+}
+
+/**
+ * Starts ZONOS once and keeps its worker/WebGPU session alive for the lifetime
+ * of this page. Calling this again reuses the same in-flight or ready promise.
+ */
+export async function warmZonosEngine(onProgress: (message: string) => void): Promise<void> {
+  currentProgressCallback = onProgress;
   let stage = "checking WebGPU support";
   try {
+    const engine = await loadEngine();
+
+    if (initPromise) {
+      onProgress("ZONOS is already running in this VOXORA session. Reusing the prepared models…");
+      await initPromise;
+      registerEncoderProgress(engine);
+      return;
+    }
+
     const gpu = (navigator as Navigator & {
       gpu?: { requestAdapter: (options?: { powerPreference?: string }) => Promise<unknown> };
     }).gpu;
@@ -258,25 +278,20 @@ export async function generateZonosSpeech(
       onProgress("No saved ZONOS model files were found. The model may need to download again; keep VOXORA open.");
     }
 
-    stage = "loading the ZONOS engine JavaScript";
-    onProgress("Loading the ZONOS engine…");
-    const engine = await loadEngine();
+    stage = "initializing WebGPU and loading the ZONOS models";
+    onProgress(cacheBeforeInit.entries > 0
+      ? "Restoring ZONOS from saved files on this device. Preparing in the background…"
+      : "Starting ZONOS on this device. The first model download can be large; keep VOXORA open.");
 
     if (!initPromise) {
-      stage = "initializing WebGPU and downloading the ZONOS backbone and audio decoder";
       initPromise = engine.engine.init(
-        (progress) => onProgress(describeProgress(progress)),
+        (progress) => currentProgressCallback?.(describeProgress(progress)),
         { base: `${location.origin}/zonos-models/`, cache: true }
       ).catch((error) => {
         initPromise = null;
         throw error;
       });
     }
-
-    stage = "initializing WebGPU and downloading the ZONOS backbone and audio decoder";
-    onProgress(cacheBeforeInit.entries > 0
-      ? "Restoring ZONOS from saved files on this device. Keep VOXORA open while WebGPU prepares the models…"
-      : "Starting ZONOS on this device. Model files are not cached yet, so the first download can be large; keep VOXORA open.");
     await initPromise;
 
     const cacheAfterInit = await inspectZonosCache();
@@ -285,15 +300,26 @@ export async function generateZonosSpeech(
         ? " Browser storage currently uses " + formatBytes(cacheAfterInit.usage) +
           (typeof cacheAfterInit.quota === "number" ? " of an estimated " + formatBytes(cacheAfterInit.quota) + "." : ".")
         : "";
-      onProgress("ZONOS models are ready. " + cacheAfterInit.entries + " model files are saved in browser cache." + usageText);
+      onProgress("ZONOS is ready and will stay loaded while VOXORA remains open. " + cacheAfterInit.entries + " model files are saved." + usageText);
     } else {
-      onProgress("ZONOS is ready for this call, but Safari did not retain the model files in Cache Storage. It may need to download them again after refresh.");
+      onProgress("ZONOS is ready and will stay loaded while VOXORA remains open. Safari did not retain the model files in Cache Storage.");
     }
+    registerEncoderProgress(engine);
+  } catch (error) {
+    throw new Error(explainZonosError(error, stage));
+  }
+}
 
-    if (!progressListenerRegistered) {
-      engine.engine.onEncoderProgress((progress) => onProgress(describeProgress(progress)));
-      progressListenerRegistered = true;
-    }
+export async function generateZonosSpeech(
+  text: string,
+  reference: File,
+  onProgress: (message: string) => void
+): Promise<Blob> {
+  let stage = "preparing the ZONOS engine";
+  try {
+    currentProgressCallback = onProgress;
+    await warmZonosEngine(onProgress);
+    const engine = await loadEngine();
 
     stage = "creating or reusing the ZONOS speaker embedding";
     const speakerId = await getOrCreateSpeaker(engine, reference, onProgress);
