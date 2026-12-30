@@ -25,7 +25,8 @@ type RecognitionWindow = Window & {
 
 const CONTEXT_KEY = "voxora-active-call-context";
 const HISTORY_KEY = "voxora-ai-call-history";
-const MAX_TURN_MS = 6500;
+const MAX_TURN_MS = 12000;
+const SILENCE_END_MS = 900;
 
 function getContext(): CallContext | null {
   try {
@@ -103,6 +104,8 @@ export default function AIPhoneCall() {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const captureTimerRef = useRef<number | null>(null);
+  const vadIntervalRef = useRef<number | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const messagesRef = useRef<Message[]>([]);
   const busyRef = useRef(false);
@@ -150,6 +153,14 @@ export default function AIPhoneCall() {
     if (captureTimerRef.current !== null) {
       window.clearTimeout(captureTimerRef.current);
       captureTimerRef.current = null;
+    }
+    if (vadIntervalRef.current !== null) {
+      window.clearInterval(vadIntervalRef.current);
+      vadIntervalRef.current = null;
+    }
+    if (audioContextRef.current) {
+      void audioContextRef.current.close().catch(() => undefined);
+      audioContextRef.current = null;
     }
     try { recognitionRef.current?.stop(); } catch { /* no active recognition */ }
     try {
@@ -271,6 +282,18 @@ export default function AIPhoneCall() {
         setNotice("The microphone recording stopped unexpectedly. Please try again.");
       };
       recorder.onstop = () => {
+        if (captureTimerRef.current !== null) {
+          window.clearTimeout(captureTimerRef.current);
+          captureTimerRef.current = null;
+        }
+        if (vadIntervalRef.current !== null) {
+          window.clearInterval(vadIntervalRef.current);
+          vadIntervalRef.current = null;
+        }
+        if (audioContextRef.current) {
+          void audioContextRef.current.close().catch(() => undefined);
+          audioContextRef.current = null;
+        }
         stream.getTracks().forEach((track) => track.stop());
         streamRef.current = null;
         const recording = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
@@ -278,11 +301,46 @@ export default function AIPhoneCall() {
       };
       recorder.start();
       setListening(true);
-      setNotice("Listening for up to 6 seconds. Speak now…");
+      setNotice("Listening. VOXORA will detect when you finish speaking…");
       captureTimerRef.current = window.setTimeout(() => {
         captureTimerRef.current = null;
         if (recorder.state !== "inactive") recorder.stop();
       }, MAX_TURN_MS);
+
+      // End the recording shortly after the speaker naturally pauses.
+      // If Web Audio is unavailable, the 12-second safety limit remains active.
+      try {
+        const AudioContextConstructor = window.AudioContext;
+        if (AudioContextConstructor) {
+          const audioContext = new AudioContextConstructor();
+          audioContextRef.current = audioContext;
+          const analyser = audioContext.createAnalyser();
+          analyser.fftSize = 512;
+          audioContext.createMediaStreamSource(stream).connect(analyser);
+          const samples = new Uint8Array(analyser.fftSize);
+          let speechDetected = false;
+          let lastVoiceAt = Date.now();
+          void audioContext.resume().catch(() => undefined);
+          vadIntervalRef.current = window.setInterval(() => {
+            if (recorder.state === "inactive") return;
+            analyser.getByteTimeDomainData(samples);
+            let energy = 0;
+            for (let index = 0; index < samples.length; index++) {
+              const amplitude = (samples[index] - 128) / 128;
+              energy += amplitude * amplitude;
+            }
+            const level = Math.sqrt(energy / samples.length);
+            if (level > 0.025) {
+              speechDetected = true;
+              lastVoiceAt = Date.now();
+            } else if (speechDetected && Date.now() - lastVoiceAt >= SILENCE_END_MS) {
+              if (recorder.state !== "inactive") recorder.stop();
+            }
+          }, 100);
+        }
+      } catch {
+        // Keep the fixed maximum recording window as a compatibility fallback.
+      }
     } catch {
       setListening(false);
       setNotice("Microphone access was blocked. Allow microphone access in Safari settings or type your message.");
