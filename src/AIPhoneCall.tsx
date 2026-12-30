@@ -109,6 +109,7 @@ export default function AIPhoneCall() {
   const audioContextRef = useRef<AudioContext | null>(null);
   const playbackContextRef = useRef<AudioContext | null>(null);
   const playbackSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const interruptingRef = useRef(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const messagesRef = useRef<Message[]>([]);
   const busyRef = useRef(false);
@@ -561,6 +562,10 @@ export default function AIPhoneCall() {
           playbackSourceRef.current = source;
           source.onended = () => {
             if (playbackSourceRef.current === source) playbackSourceRef.current = null;
+            if (interruptingRef.current) {
+              interruptingRef.current = false;
+              return;
+            }
             handleAudioEnded();
           };
           source.start();
@@ -684,7 +689,9 @@ export default function AIPhoneCall() {
 
   function interruptAndListen() {
     if (audioRef.current) audioRef.current.pause();
-    try { playbackSourceRef.current?.stop(); } catch { /* source already ended */ }
+    const activeSource = playbackSourceRef.current;
+    if (activeSource) interruptingRef.current = true;
+    try { activeSource?.stop(); } catch { /* source already ended */ }
     playbackSourceRef.current = null;
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     setSpeaking(false);
@@ -813,7 +820,7 @@ export default function AIPhoneCall() {
           {!active ? <button type="button" className="ai-call-start" onClick={startCall} disabled={(!profile && !zonosReference) || !consent}>
             <Phone size={17} /> Start AI call session
           </button> : <>
-            <button type="button" className="ai-call-mic" onClick={startListening} disabled={busy || listening || translating}>
+            <button type="button" className="ai-call-mic" onClick={startListening} disabled={busy || listening || translating || speaking}>
               <Mic size={17} /> {listening ? "Listening…" : "Speak"}
             </button>
             {speaking && <button type="button" className="ai-call-interrupt" onClick={interruptAndListen}>
