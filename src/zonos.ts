@@ -126,6 +126,7 @@ async function getOrCreateSpeaker(
 function describeProgress(progress: EngineProgress): string {
   const loaded = progress.loaded / 1_000_000_000;
   const total = progress.total / 1_000_000_000;
+  const fetched = (progress.fetched || 0) / 1_000_000_000;
   const label = progress.models.map((name) => {
     if (name === "backbone") return "voice model";
     if (name === "zac") return "audio decoder";
@@ -133,7 +134,41 @@ function describeProgress(progress: EngineProgress): string {
     if (name === "teacher") return "voice reference model";
     return name;
   }).join(" + ");
-  return `Loading ${label}: ${loaded.toFixed(2)} / ${total.toFixed(2)} GB`;
+  if (fetched > 0.005) {
+    return `Downloading ZONOS model files: ${loaded.toFixed(2)} / ${total.toFixed(2)} GB loaded (network: ${fetched.toFixed(2)} GB)`;
+  }
+  return `Restoring ZONOS from this device: ${loaded.toFixed(2)} / ${total.toFixed(2)} GB`;
+}
+
+async function inspectZonosCache(): Promise<{ entries: number; usage?: number; quota?: number }> {
+  let entries = 0;
+  try {
+    if (typeof caches !== "undefined") {
+      const cache = await caches.open("zonos3-web-models-v6");
+      entries = (await cache.keys()).length;
+    }
+  } catch {
+    // Cache Storage may be unavailable or restricted in private browsing.
+  }
+  let usage: number | undefined;
+  let quota: number | undefined;
+  try {
+    const storage = navigator.storage;
+    if (storage?.estimate) {
+      const estimate = await storage.estimate();
+      usage = estimate.usage;
+      quota = estimate.quota;
+    }
+  } catch {
+    // Storage estimates are optional and not supported in every Safari version.
+  }
+  return { entries, usage, quota };
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1_000_000_000) return (bytes / 1_000_000_000).toFixed(2) + " GB";
+  if (bytes >= 1_000_000) return (bytes / 1_000_000).toFixed(0) + " MB";
+  return (bytes / 1_000).toFixed(0) + " KB";
 }
 
 function explainZonosError(error: unknown, stage: string): string {
@@ -215,6 +250,14 @@ export async function generateZonosSpeech(
     }
     if (!adapter) throw new Error("The browser did not provide a usable WebGPU adapter.");
 
+    stage = "checking saved ZONOS model files";
+    const cacheBeforeInit = await inspectZonosCache();
+    if (cacheBeforeInit.entries > 0) {
+      onProgress("Found " + cacheBeforeInit.entries + " cached ZONOS model files. Restoring them from this device…");
+    } else {
+      onProgress("No saved ZONOS model files were found. The model may need to download again; keep VOXORA open.");
+    }
+
     stage = "loading the ZONOS engine JavaScript";
     onProgress("Loading the ZONOS engine…");
     const engine = await loadEngine();
@@ -231,8 +274,21 @@ export async function generateZonosSpeech(
     }
 
     stage = "initializing WebGPU and downloading the ZONOS backbone and audio decoder";
-    onProgress("Starting ZONOS on this device. The first download can be large; keep VOXORA open.");
+    onProgress(cacheBeforeInit.entries > 0
+      ? "Restoring ZONOS from saved files on this device. Keep VOXORA open while WebGPU prepares the models…"
+      : "Starting ZONOS on this device. Model files are not cached yet, so the first download can be large; keep VOXORA open.");
     await initPromise;
+
+    const cacheAfterInit = await inspectZonosCache();
+    if (cacheAfterInit.entries > 0) {
+      const usageText = typeof cacheAfterInit.usage === "number"
+        ? " Browser storage currently uses " + formatBytes(cacheAfterInit.usage) +
+          (typeof cacheAfterInit.quota === "number" ? " of an estimated " + formatBytes(cacheAfterInit.quota) + "." : ".")
+        : "";
+      onProgress("ZONOS models are ready. " + cacheAfterInit.entries + " model files are saved in browser cache." + usageText);
+    } else {
+      onProgress("ZONOS is ready for this call, but Safari did not retain the model files in Cache Storage. It may need to download them again after refresh.");
+    }
 
     if (!progressListenerRegistered) {
       engine.engine.onEncoderProgress((progress) => onProgress(describeProgress(progress)));
