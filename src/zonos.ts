@@ -32,6 +32,8 @@ const zonosSessionId = typeof crypto !== "undefined" && "randomUUID" in crypto
   : "voxora-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
 let cachedSpeakerKey = "";
 let cachedSpeakerId = "";
+let cachedSpeakerPromiseKey = "";
+let cachedSpeakerPromise: Promise<string> | null = null;
 
 function bytesToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -94,33 +96,50 @@ async function getOrCreateSpeaker(
 ): Promise<string> {
   const key = [reference.name, reference.size, reference.lastModified].join(":");
   if (key === cachedSpeakerKey && cachedSpeakerId) return cachedSpeakerId;
+  // Share an in-flight speaker preparation between call warm-up and the first
+  // generated reply, so the same sample is never encoded twice at once.
+  if (cachedSpeakerPromise && cachedSpeakerPromiseKey === key) return cachedSpeakerPromise;
 
-  onProgress("Preparing your voice sample for ZONOS…");
-  const wav = await prepareReferenceWav(reference);
-  onProgress("Creating your ZONOS voice profile…");
-  const response = await engine.localFetch("/v2/speakers", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-TTS-Session-ID": zonosSessionId
-    },
-    body: JSON.stringify({
-      label: "VOXORA voice",
-      speaker_audio_base64: wav.base64,
-      speaker_audio_name: wav.name
-    })
-  });
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    throw new Error(`ZONOS could not prepare your voice (HTTP ${response.status}). ${detail.slice(0, 180)}`.trim());
+  const preparation = (async () => {
+    onProgress("Preparing your voice sample for ZONOS…");
+    const wav = await prepareReferenceWav(reference);
+    onProgress("Creating your ZONOS voice profile…");
+    const response = await engine.localFetch("/v2/speakers", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-TTS-Session-ID": zonosSessionId
+      },
+      body: JSON.stringify({
+        label: "VOXORA voice",
+        speaker_audio_base64: wav.base64,
+        speaker_audio_name: wav.name
+      })
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new Error(`ZONOS could not prepare your voice (HTTP ${response.status}). ${detail.slice(0, 180)}`.trim());
+    }
+    const speaker = await response.json() as { id?: unknown };
+    if (typeof speaker.id !== "string" || !speaker.id) {
+      throw new Error("ZONOS did not return a usable voice profile.");
+    }
+    cachedSpeakerKey = key;
+    cachedSpeakerId = speaker.id;
+    return speaker.id;
+  })();
+
+  cachedSpeakerPromiseKey = key;
+  cachedSpeakerPromise = preparation;
+  try {
+    return await preparation;
+  } catch (error) {
+    if (cachedSpeakerPromise === preparation) {
+      cachedSpeakerPromise = null;
+      cachedSpeakerPromiseKey = "";
+    }
+    throw error;
   }
-  const speaker = await response.json() as { id?: unknown };
-  if (typeof speaker.id !== "string" || !speaker.id) {
-    throw new Error("ZONOS did not return a usable voice profile.");
-  }
-  cachedSpeakerKey = key;
-  cachedSpeakerId = speaker.id;
-  return speaker.id;
 }
 
 function describeProgress(progress: EngineProgress): string {
@@ -308,6 +327,20 @@ export async function warmZonosEngine(onProgress: (message: string) => void): Pr
   } catch (error) {
     throw new Error(explainZonosError(error, stage));
   }
+}
+
+/**
+ * Prepares the local ZONOS engine and selected speaker while the call is
+ * starting. The first reply can then reuse the same in-flight/ready profile.
+ */
+export async function prepareZonosVoice(
+  reference: File,
+  onProgress: (message: string) => void
+): Promise<void> {
+  await warmZonosEngine(onProgress);
+  const engine = await loadEngine();
+  await getOrCreateSpeaker(engine, reference, onProgress);
+  onProgress("Your ZONOS voice is prepared for this call.");
 }
 
 export async function generateZonosSpeech(
