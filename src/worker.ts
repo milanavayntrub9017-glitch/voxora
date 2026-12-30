@@ -158,7 +158,8 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
     "Caller persona name: " + safeContext(call.callerName, 100),
     "User's name: " + safeContext(call.yourName, 100),
     "Relationship dynamic: " + safeContext(call.dynamics, 120),
-    "About the user: " + safeContext(call.aboutYou, 700),
+    "About the user: " + safeContext(call.aboutYou, 1200),
+    "User's work, projects and public information (user-supplied; not independently verified): " + safeContext(call.workAndPublicInfo, 1800),
     "About the caller persona: " + safeContext(call.aboutCaller, 700),
     "Current conversation topic: " + safeContext(call.topic, 1200),
     "Preferred language: " + safeContext(call.language, 60),
@@ -203,7 +204,7 @@ async function handleChatAnalysis(request: Request, env: Env): Promise<Response>
   let body: {
     screenshots?: unknown;
     transcripts?: unknown;
-    context?: { yourName?: unknown; callerName?: unknown; aboutYou?: unknown; aboutCaller?: unknown; dynamics?: unknown; topic?: unknown; language?: unknown; opening?: unknown };
+    context?: { yourName?: unknown; callerName?: unknown; aboutYou?: unknown; workAndPublicInfo?: unknown; aboutCaller?: unknown; dynamics?: unknown; topic?: unknown; language?: unknown; opening?: unknown };
   };
   try { body = await request.json() as typeof body; }
   catch { return json({ error: "The request body must be valid JSON." }, 400); }
@@ -233,6 +234,7 @@ async function handleChatAnalysis(request: Request, env: Env): Promise<Response>
     "User name: " + safe(c.yourName, 80),
     "Other person: " + safe(c.callerName, 80),
     "About user: " + safe(c.aboutYou),
+    "User's work, projects and public information (user-supplied): " + safe(c.workAndPublicInfo, 1800),
     "About the other person: " + safe(c.aboutCaller),
     "Relationship/dynamics: " + safe(c.dynamics, 120),
     "Today's topic and desired outcome: " + safe(c.topic, 1800),
