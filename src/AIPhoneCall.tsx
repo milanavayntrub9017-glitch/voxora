@@ -244,19 +244,30 @@ export default function AIPhoneCall() {
     if (SpeechRecognition) {
       try {
         const recognition = new SpeechRecognition();
+        let receivedSpeech = false;
+        let recognitionFailed = false;
         recognitionRef.current = recognition;
         recognition.lang = "en-NG";
         recognition.interimResults = false;
         recognition.onresult = (event) => {
           const spoken = event.results[0]?.[0]?.transcript?.trim() || "";
+          receivedSpeech = Boolean(spoken);
           setListening(false);
           if (spoken) void handleSpokenInput(spoken);
         };
         recognition.onerror = () => {
+          recognitionFailed = true;
           setListening(false);
           setNotice("Microphone input stopped. Check permission or use the recording option.");
         };
-        recognition.onend = () => setListening(false);
+        recognition.onend = () => {
+          setListening(false);
+          // Some browsers end a recognition session without returning speech.
+          // Re-arm only for a quiet/empty result, never after a permission error.
+          if (!receivedSpeech && !recognitionFailed && activeRef.current && autoListenRef.current) {
+            window.setTimeout(() => void startListening(), 450);
+          }
+        };
         setListening(true);
         setNotice("Listening. Speak naturally…");
         recognition.start();
