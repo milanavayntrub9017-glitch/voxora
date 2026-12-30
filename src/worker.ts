@@ -111,7 +111,7 @@ function getLiveTimeContext(messages: ChatMessage[]): string {
     return "VERIFIED LIVE DATE AND TIME (authoritative; use this instead of model knowledge): " +
       match.label + " (" + match.timeZone + "): " + formatted +
       ". Exact current UTC timestamp: " + now.toISOString() +
-      ". This value was calculated at request time by the VOXORA server using the IANA time-zone database. State it naturally and do not claim it came from a web search.";
+      ". This value was calculated at request time by the VOXORA server using the IANA time-zone database. IMPORTANT: Report the exact hour and minute shown in this verified value. Never round, approximate, or replace the minutes with a nearby hour. If seconds are present, ignore seconds but preserve the exact minute. Do not invent a different time. Do not claim it came from a web search.";
   } catch {
     return "LIVE DATE/TIME TOOL: The requested time zone could not be resolved. Ask the user to specify a city.";
   }
