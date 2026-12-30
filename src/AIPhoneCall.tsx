@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AudioWaveform, Mic, Phone, PhoneOff, Send, ShieldCheck, Volume2, LoaderCircle, Headphones, Square, Copy, ExternalLink } from "lucide-react";
 import "./ai-phone-call.css";
-import { generateZonosSpeech, warmZonosEngine } from "./zonos";
+import { generateZonosSpeech, prepareZonosVoice } from "./zonos";
 import VoiceNotes from "./VoiceNotes";
 import { deleteVoiceProfile, listVoiceProfiles, loadVoiceProfile, saveVoiceProfile, type SavedVoiceProfile } from "./voiceProfiles";
 
@@ -601,11 +601,11 @@ export default function AIPhoneCall() {
       ? "Session started. Preparing ZONOS in the background so it is ready when VOXORA speaks…"
       : "Session started. Tap Speak or type your first message.");
 
-    // Warm the single page-level ZONOS worker now, rather than waiting for the
-    // first AI reply. The worker is deliberately not shut down when a call ends
-    // or this screen unmounts, so later calls can reuse the same WebGPU session.
+    // Prepare both the page-level ZONOS engine and this selected speaker
+    // during call startup. The first generated reply reuses this cached profile
+    // instead of waiting for another voice-encoding step after the AI responds.
     if (zonosReference) {
-      void warmZonosEngine(setNotice).catch((error) => {
+      void prepareZonosVoice(zonosReference, setNotice).catch((error) => {
         const detail = error instanceof Error ? error.message : "ZONOS could not prepare.";
         setZonosDiagnostic(detail);
         setNotice("ZONOS could not prepare in the background. VOXORA will retry when it generates a voice reply.");
