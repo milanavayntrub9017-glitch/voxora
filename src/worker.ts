@@ -88,7 +88,7 @@ function getLiveTimeContext(messages: ChatMessage[]): string {
   const match = LIVE_TIME_ZONES
     .flatMap((entry) => entry.aliases.map((alias) => ({ ...entry, alias })))
     .sort((a, b) => b.alias.length - a.alias.length)
-    .find((entry) => new RegExp("\\b" + entry.alias.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\async function handleChat(request: Request, env: Env): Promise<Response> {") + "\\b", "i").test(query));
+    .find((entry) => query.includes(entry.alias));
 
   if (!match) {
     return "LIVE DATE/TIME TOOL: The user asked for current date/time information but did not specify a location that VOXORA can confidently identify. Ask which city or time zone they mean. Do not guess or invent a time.";
