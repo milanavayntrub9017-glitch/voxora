@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AudioWaveform, Mic, Phone, PhoneOff, Send, ShieldCheck, Volume2, LoaderCircle, Headphones, Square, Copy, ExternalLink } from "lucide-react";
 import "./ai-phone-call.css";
 import { generateZonosSpeech } from "./zonos";
+import VoiceNotes from "./VoiceNotes";
 import { deleteVoiceProfile, listVoiceProfiles, loadVoiceProfile, saveVoiceProfile, type SavedVoiceProfile } from "./voiceProfiles";
 
 type Message = { role: "user" | "assistant"; content: string; translatedContent?: string; translatedLanguage?: string };
@@ -679,6 +680,7 @@ export default function AIPhoneCall() {
         {notice && <p className="ai-call-notice" role="status">{notice}</p>}
         <small className="ai-call-disclaimer">This is a turn-by-turn AI voice session, not a phone-network call or full-duplex live audio. ZONOS runs locally in a WebGPU-capable browser; its first model download is large and later sessions can reuse the browser cache. F5-TTS and your iPhone's built-in voice remain fallbacks.</small>
       </div>
+      <VoiceNotes />
     </section>
   );
 }
