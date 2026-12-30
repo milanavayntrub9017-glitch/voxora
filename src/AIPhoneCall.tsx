@@ -88,6 +88,7 @@ export default function AIPhoneCall() {
   const [deviceVoiceText, setDeviceVoiceText] = useState("");
   const [zonosOpen, setZonosOpen] = useState(false);
   const [zonosDiagnostic, setZonosDiagnostic] = useState("");
+  const [zonosPreparationStatus, setZonosPreparationStatus] = useState("Choose a saved voice to prepare ZONOS before your call.");
   const [autoListen, setAutoListen] = useState(true);
   const [translationEnabled, setTranslationEnabled] = useState(false);
   const [translationLanguage, setTranslationLanguage] = useState("English");
@@ -115,6 +116,28 @@ export default function AIPhoneCall() {
   useEffect(() => {
     void listVoiceProfiles().then(setSavedProfiles).catch(() => setNotice("Saved voice profiles are unavailable in this browser."));
   }, []);
+
+  // Start local model and selected-speaker preparation as soon as a voice is
+  // chosen, rather than waiting for the user to press Start Call.
+  useEffect(() => {
+    if (!zonosReference || active) {
+      if (!zonosReference) setZonosPreparationStatus("Choose a saved voice to prepare ZONOS before your call.");
+      return;
+    }
+    let current = true;
+    setZonosPreparationStatus("Preparing ZONOS in the background… keep VOXORA open.");
+    void prepareZonosVoice(zonosReference, (progress) => {
+      if (current) setZonosPreparationStatus(progress);
+    }).then(() => {
+      if (current) setZonosPreparationStatus("ZONOS voice ready. Your first spoken reply can start sooner.");
+    }).catch((error) => {
+      if (!current) return;
+      const detail = error instanceof Error ? error.message : "ZONOS could not prepare.";
+      setZonosDiagnostic(detail);
+      setZonosPreparationStatus("ZONOS could not prewarm. It will retry when you start a call.");
+    });
+    return () => { current = false; };
+  }, [zonosReference, active]);
 
   useEffect(() => {
     const sync = () => setContext(getContext());
@@ -704,6 +727,10 @@ export default function AIPhoneCall() {
               onChange={(event) => { setZonosReference(event.target.files?.[0] || null); setSelectedProfileId(""); }} />
           </label>
           <div className="ai-call-file-name">{zonosReference ? zonosReference.name : "Choose a clear 5–15 second recording of the permitted speaker"}</div>
+          {zonosReference && <div className="ai-call-zonos-readiness" role="status">
+            <span className={zonosPreparationStatus.startsWith("ZONOS voice ready") ? "ready" : "preparing"} />
+            <small>{zonosPreparationStatus}</small>
+          </div>}
           <div className="ai-call-save-profile">
             <label>Profile name
               <input value={profileName} maxLength={48} disabled={active || busy || profileStorageBusy}
