@@ -225,9 +225,18 @@ export default function CallWorkspace() {
       window.dispatchEvent(new Event("voxora-call-context-updated"));
       setSetup(item);
       setNotice("Call context saved and connected to VOXORA. Your saved caller profile remains separate.");
+      return true;
     } catch {
       setNotice("This device could not save the setup. Try shorter notes or remove older saved setups.");
+      return false;
     }
+  }
+
+  function saveAndContinueToCall() {
+    if (!saveSetup()) return;
+    window.setTimeout(() => {
+      document.getElementById("ai-call")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
   }
 
   function openSetup(item: CallSetup) {
